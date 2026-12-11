@@ -1,0 +1,35 @@
+# >>> OCA_PUBLIC dev crontab (managed block: keep these marker lines)
+# ============================================================================
+# oca_public DEV: process managers on the dev core, the virtual trader only (owner 11/18). Cron runs ONLY the managers'
+# ensure checks (OSA's design): each manager starts its own runs on its schedule (python/oca_managers/manager.py).
+# NOT INSTALLED by any script or session: the owner installs it. It never touches the oca_prod block
+# (# >>> OCA_PROD crontab) or the OSA lines. To install alongside them (merge, never `crontab FILE`, appended at the
+# end so the OCA_PROD_DATA line of the oca_prod block above applies: the production root DEV reads and whose
+# cores/ folder holds the dev core):
+#
+#   . ~/git/oca_public/bash/env/set_vars.sh && python3 -m oca_cores.registry init dev   # once: the dev core
+#   ( crontab -l 2>/dev/null | sed '/^# >>> OCA_PUBLIC dev crontab/,/^# <<< OCA_PUBLIC dev crontab/d'; \
+#     cat ~/git/oca_public/automate/oca_public_dev.crontab ) | crontab -
+#
+# No variable lines of its own (a crontab variable applies to every later line of the user's crontab; cron does not
+# expand ~):
+# every command names $HOME/git/oca_public/... (sh expands $HOME). The managers keep US Eastern time themselves.
+# Shorts: set {"shorts_enabled": true} in <production root>/cores/dev/etc/oca_trader_manager.json AND
+# <production root>/cores/dev/etc/oca_cip_manager.json (the scan of the futures coins); off by default.
+# HA (owner 11/28: the primary-only OCA crons are DRCM HA crons): every line starts with the DRCM node gate
+# (${DRTRADE_GATE}: osa_prod automate/drtrade_node_gate.sh, set at the top of the crontab), so the DEV managers are not
+# started on the primary in a DRCM standby or while a failback sync is pending; oca_prod automate/oca_ha.sh stop (the
+# osaoca cluster resource) stops them with the production managers. DEV never runs on the AWS backup (no oca_public there).
+# Remove: the same sed without the cat, then stop the managers: oca_<x>_manager.sh --core dev stop
+# ============================================================================
+@reboot      ${DRTRADE_GATE:-true} oca_cip_manager.sh || exit 0; $HOME/git/oca_public/automate/oca_cip_manager.sh --core dev ensure &>/dev/null
+* * * * *    ${DRTRADE_GATE:-true} oca_cip_manager.sh || exit 0; $HOME/git/oca_public/automate/oca_cip_manager.sh --core dev ensure &>/dev/null
+@reboot      ${DRTRADE_GATE:-true} oca_trader_manager.sh || exit 0; $HOME/git/oca_public/automate/oca_trader_manager.sh --core dev --mode virtual ensure &>/dev/null
+* * * * *    ${DRTRADE_GATE:-true} oca_trader_manager.sh || exit 0; $HOME/git/oca_public/automate/oca_trader_manager.sh --core dev --mode virtual ensure &>/dev/null
+@reboot      ${DRTRADE_GATE:-true} oca_hold_manager.sh || exit 0; $HOME/git/oca_public/automate/oca_hold_manager.sh --core dev --model tam ensure &>/dev/null
+* * * * *    ${DRTRADE_GATE:-true} oca_hold_manager.sh || exit 0; $HOME/git/oca_public/automate/oca_hold_manager.sh --core dev --model tam ensure &>/dev/null
+@reboot      ${DRTRADE_GATE:-true} oca_hold_manager.sh || exit 0; $HOME/git/oca_public/automate/oca_hold_manager.sh --core dev --model fam ensure &>/dev/null
+* * * * *    ${DRTRADE_GATE:-true} oca_hold_manager.sh || exit 0; $HOME/git/oca_public/automate/oca_hold_manager.sh --core dev --model fam ensure &>/dev/null
+@reboot      ${DRTRADE_GATE:-true} oca_news_manager.sh || exit 0; $HOME/git/oca_public/automate/oca_news_manager.sh --core dev ensure &>/dev/null
+* * * * *    ${DRTRADE_GATE:-true} oca_news_manager.sh || exit 0; $HOME/git/oca_public/automate/oca_news_manager.sh --core dev ensure &>/dev/null
+# <<< OCA_PUBLIC dev crontab

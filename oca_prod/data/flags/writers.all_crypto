@@ -1,0 +1,3 @@
+# The repos that may write oca_data/all_crypto (the update-time files the site status pages read; open_crypto writes them
+# until the switch, then oca_prod).
+oca_prod

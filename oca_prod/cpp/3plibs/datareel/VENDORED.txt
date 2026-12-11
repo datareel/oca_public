@@ -1,0 +1,10 @@
+DataReel 7.5.2 (the current release), vendored for oca_prod.
+Source: the DataReel repository (https://github.com/datareel/datareel), release tag 7.5.2 -> 1de75470f6d563549fb83871c84eea5e9ed367e7
+Copied 2026-12-09 with git archive: CMakeLists.txt, LICENSE, READMEs, RELEASE_NOTES_7.5.txt, RELEASE_NOTES_7.5.1.txt,
+RELEASE_NOTES_7.5.2.txt, version.txt, AGENTS.md, include/, src/, utils/, docs/ai/ (the same set osa_prod and ooa_prod vendor).
+Not copied: examples/, tests/, build/, env/, python/, the older release notes.
+include/, src/ and utils/ are byte-identical to tag 7.5.2.
+Previously: tag 7.5 (c2d44919, copied 2026-11-26), which replaced 7.4 (3314d2ce).
+7.5.1 and 7.5.2 add over 7.5 in the vendored code: gxObjRepl fixes (see RELEASE_NOTES_7.5.1.txt), the gxVIndex,
+gxDatabaseObject, gxDatabaseMux and digest fixes, and the MSVC native-types-OFF build fix (RELEASE_NOTES_7.5.2.txt).
+Update only to a newer DataReel release tag, never to a branch or beta.

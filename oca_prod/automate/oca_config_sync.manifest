@@ -1,0 +1,36 @@
+# oca_config_sync.manifest - the files a node needs to run OCA that neither the DRCM 2-way rsync of ~/oca_data
+# (/etc/drcm/my_cluster_conf/oca_sync_list.sh: everything but var/ proc/ logs/ db/objrepl/ db/*/oodb/, so etc/,
+# cores/, trading/ and db/*/export/ are already mirrored) nor the oca_repl_hub database replication copies.
+# automate/oca_config_sync.sh diff|sync reads it (osa_prod's cpp/bin/osa_config_sync with --manifest; personal 11/24).
+# Paths are relative to $HOME, the same on both nodes. Globs (*) expand on the source node.
+#   file  PATH            one file
+#   pair  PATH1 PATH2     files that must change together (staged together, renamed back to back)
+#   never PATH            node-specific: refused even if a file/pair line or a glob matches it
+#
+# Encrypted secrets database, shared with OSA (one way: workstation -> AWS; each node opens it with its own slot).
+# OCA's key groups (coinbase, coinbase-trade, crypto-news, coingecko, coinmarketcap, freecryptoapi) live in it.
+pair  .drsecrets/drtrade_secrets.ehx .drsecrets/drtrade_secrets.ehd
+file  .drsecrets/upload_key.enc
+file  .drsecrets/upload_key.pub
+# ~/.config/oca: the owner's key files and alert settings (chmod 600; the sync keeps the mode)
+file  .config/oca/.coinbase_cloud_api_key.json
+file  .config/oca/coinbase_trade_key.json
+file  .config/oca/anthropic_api_key*
+file  .config/oca/*.env
+# Learned fits in $OCA_DATA/var (var/ is excluded from the rsync): the nightly regression corrections and the
+# cone forecast models, so a failover starts from the same fit (OSA syncs osa_regression_cpp/fit.* the same way)
+file  oca_data/var/oca_regression/*/corrections.json
+file  oca_data/var/oca_cone/forecast_model.json
+file  oca_data/var/oca_cone/*/forecast_model.json
+#
+# Node-specific: never mirrored
+never .drsecrets/drsecrets.conf
+never .drsecrets/host_key.kms
+never .drsecrets/locked
+never .drsecrets/aws-osa.pub
+never .config/drsecrets/master.key
+never .config/oca/push.log
+# written on each node by oca_alert_pass.sh / oca_alert_push.sh (a loader that sources that node's drsecrets.conf)
+never .config/oca/alert_mail_drsecrets/*
+never .config/oca/alert_push_drsecrets/*
+never .msmtprc

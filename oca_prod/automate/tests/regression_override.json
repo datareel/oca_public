@@ -1,0 +1,111 @@
+[
+ {
+  "at": "2026-11-18 05:55",
+  "file": "root:var/oca_regression/cip/corrections.json",
+  "doc": {
+   "schema": 1,
+   "model": "cip",
+   "host": "test",
+   "generated": "2026-11-18T01:00:00-05:00",
+   "list": {
+    "score_offset": -1.71,
+    "dip_factor": 0.88,
+    "target_factor": 0.97,
+    "stop_factor": 0.9864,
+    "features_active": false,
+    "features": {},
+    "n_picks": 10
+   }
+  }
+ },
+ {
+  "at": "2026-11-18 05:55",
+  "file": "root:db/regression/cip/human.json",
+  "doc": {
+   "apply": true,
+   "reason": "try the fit"
+  }
+ },
+ {
+  "at": "2026-11-18 10:00",
+  "file": "root:db/regression/cip/human.json",
+  "doc": {
+   "apply": true,
+   "strength": 0.5,
+   "reason": "half"
+  }
+ },
+ {
+  "at": "2026-11-18 11:00",
+  "file": "root:db/regression/cip/frozen.json",
+  "doc": {
+   "schema": 1,
+   "model": "cip",
+   "host": "test",
+   "generated": "2026-11-16T01:00:00-05:00",
+   "list": {
+    "score_offset": 3.0,
+    "dip_factor": 1.1,
+    "target_factor": 0.97,
+    "stop_factor": 0.9864,
+    "features_active": false,
+    "features": {},
+    "n_picks": 10
+   }
+  }
+ },
+ {
+  "at": "2026-11-18 11:00",
+  "file": "root:db/regression/cip/human.json",
+  "doc": {
+   "apply": true,
+   "freeze": true
+  }
+ },
+ {
+  "at": "2026-11-18 13:00",
+  "file": "root:var/oca_regression/cip/corrections.json",
+  "doc": {
+   "schema": 1,
+   "model": "cip",
+   "host": "test",
+   "generated": "2026-11-16T01:00:00-05:00",
+   "list": {
+    "score_offset": -1.71,
+    "dip_factor": 0.88,
+    "target_factor": 0.97,
+    "stop_factor": 0.9864,
+    "features_active": false,
+    "features": {},
+    "n_picks": 10
+   }
+  }
+ },
+ {
+  "at": "2026-11-18 13:00",
+  "file": "root:db/regression/cip/human.json",
+  "doc": {
+   "apply": true
+  }
+ },
+ {
+  "at": "2026-11-18 14:00",
+  "file": "root:db/regression/cip/human.json",
+  "text": "{torn"
+ },
+ {
+  "at": "2026-11-18 15:00",
+  "file": "root:db/regression/cip/human.json",
+  "doc": {
+   "apply": true,
+   "strength": "0.25"
+  }
+ },
+ {
+  "at": "2026-11-18 16:00",
+  "file": "root:db/regression/cip/human.json",
+  "doc": {
+   "apply": false
+  }
+ }
+]

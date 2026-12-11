@@ -1,0 +1,37 @@
+Open Crypto Analysis (OCA) production (oca_prod) - third-party notices
+Verify versions at each release.
+
+Component              Version   License                       How used
+---------------------  --------  ----------------------------  -----------------------------------
+DataReel               7.5       GNU LGPL v3 or later          vendored in cpp/3plibs/datareel,
+                                                               statically linked (oca_db, oca_selftest
+                                                               and the programs built on them)
+EPDB (encrypted        current   GNU GPL v3 or later           separate program (epdb_auth_tool);
+ password database)                                            called, not linked
+wxWidgets              3.3.4     wxWindows Library Licence 3.1 statically linked (the OCA C++ windows)
+OpenSSL                3.x       Apache License 2.0            dynamically linked (libcrypto)
+libcurl                system    curl license (MIT-style)      dynamically linked (oca_apis)
+zlib                   system    zlib license                  dynamically linked (oca_repl_hub,
+                                                               oca_cone, oca_cip_validate)
+Expat                  system    MIT                           dynamically linked (oca_news,
+                                                               oca_news_fetch)
+GMP                    system    GNU LGPL v3 or GPL v2+        dynamically linked (oca_cip_validate)
+nlohmann/json          3.11.3    MIT                           header-only, cpp/3plibs/third_party
+                                                               (LICENSE.MIT next to json.hpp)
+Python (CPython)       3.9+      PSF License                   runtime for the automate/ scripts
+                                                               and tests
+pandas                 any       BSD 3-Clause                  automate/tests parity scripts
+PyJWT, cryptography    any       MIT; Apache 2.0 or BSD        automate/tests (cdp_jwt_check.py)
+
+Notes
+- All licenses above are compatible with GNU GPL v3.
+- OCA is released as source code only; no binaries are distributed
+  (owner 12/09). Anyone who builds and passes on binaries must ship
+  LICENSE, COPYING.LESSER, NOTICE and this file with them.
+- OpenSSL 1.1.1 and earlier use the old OpenSSL/SSLeay license, which is
+  NOT compatible with the GPL; build against OpenSSL 3.x (RHEL 9 and 10).
+- DataReel (LGPL, full text in COPYING.LESSER) is statically linked.
+  Because OCA is GPL and its full source is published, the LGPL relinking
+  requirement is met by the source release itself.
+- MIT, BSD and Apache-2.0 components keep their copyright notice and
+  license text with their source (e.g. LICENSE.MIT next to json.hpp).

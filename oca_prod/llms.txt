@@ -1,0 +1,32 @@
+# OCA (Open Crypto Analysis)
+
+> OCA is a C++17 crypto research and virtual trading system on DataReel 7.5.2 (GPL-3.0-or-later): the CIP coins-in-play model, TAM swing and FAM long-hold models, forecast cones, news, shorts and winter books, virtual traders with hard risk limits, cores (separate trading setups, including AI agent cores), process managers and C++ windows, on Coinbase and Kraken public market data. Trading is virtual by default; live trading on your own Coinbase account is off until you turn the live switch up. Not financial advice.
+
+Build with CMake (`cmake -S cpp -B cpp/build && nice -n 10 cmake --build cpp/build -j4`), check with `cpp/bin/oca_selftest`. It runs with no keys; optional keys (`COINGECKO_API_KEY`, `CRYPTOPANIC_API_KEY`, AI model keys) come only from the environment or OCA's encrypted key store (`cpp/bin/oca_keys`, EPDB) and are never printed. A person approves every step (AGENTS.md).
+
+## Guides
+
+- [AGENTS.md](AGENTS.md): rules for AI-assisted work, what is where, the shortest path, read-only checks, changing the code
+- [Building](docs/ai/building.md): tools, the CMake build, the self test, the windows, menu entries
+- [Setting up a node](docs/ai/setup.md): folders, the environment, the data root, first runs, cores, the process managers
+- [Data connections](docs/ai/data-connections.md): Coinbase, Kraken and CoinGecko market data, news providers, keys and the secrets database
+- [Keys](docs/ai/keys.md): OCA's encrypted key store (`oca_keys`, EPDB), unattended unlock (KMS / vault / command / RSA / key file), failures
+- [AI agent cores](docs/ai/ai-traders.md): claude_code, api and command backends, keys, cost caps, kill switch, limits
+- [Tests, parity and upgrades](docs/ai/testing-and-upgrades.md): unit and shell tests, parity with the Python version, DataReel upgrades, updating a node
+- [Troubleshooting](docs/ai/troubleshooting.md): read-only checks, problems by area, when to stop
+
+## Reference
+
+- [README](README.md): what OCA is, the folders, the license
+- [Why a Python and a C++ version](docs/DEVELOPMENT_MODEL.md): development vs production, which to use, how code moves
+- [Live trading and the safeguards](docs/LIVE_TRADING.md): the live switch (off by default, typed confirm), halt, limits and throttle, trade-only keys, agent rules for changes on the user's end
+- [Keys reference](docs/keys.md): where every key comes from, the store, its unlock methods and commands
+- [docs/](docs/README.md): the documentation index
+- [cpp/README.md](cpp/README.md): every program
+- [automate/README.md](automate/README.md): the job runner, managers, install and maintenance scripts
+- [The AI trader in depth](docs/agents/oca_ai_trader.md)
+- [NOTICE](NOTICE): the additional terms and the scope of the license
+
+## Optional
+
+- [llms-full.txt](llms-full.txt): AGENTS.md and every guide in one file

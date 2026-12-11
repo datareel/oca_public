@@ -1,0 +1,2 @@
+# The repos that may write oca_data/db (owner 11/19: PROD is the primary; dev cores write their own roots).
+oca_prod

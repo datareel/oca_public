@@ -1,0 +1,3 @@
+# The repos that may update the PUBLIC OCA website (the open pages and their data). Until the switch from
+# open_crypto, open_crypto stays here; put oca_prod in its place when personal switches OCA over.
+open_crypto

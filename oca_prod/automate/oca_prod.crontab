@@ -1,0 +1,34 @@
+# >>> OCA_PROD crontab (managed block: keep these marker lines)
+# ============================================================================
+# oca_prod jobs: the C++ OCA models on primary-host (owner 11/18: OCA runs on the workstation for now; a separate
+# AWS VM later). NOT INSTALLED by any script or session: personal installs it when he switches OCA over. It never touches
+# the open_crypto block (# >>> OCA crontab), oca_public's DEV block or the OSA lines. Install with the script (a dry
+# run unless --apply; it merges this block, never `crontab FILE`, and sets OCA_PROD_DATA):
+#
+#   ~/git/oca_prod/automate/oca_prod_install.sh --root /full/path/to/oca_prod_data [--apply]
+#   ~/git/oca_prod/automate/oca_prod_install.sh --remove [--apply]
+# The trader mode is the trader manager unit's --mode (virtual by
+# default; paper on the live book; live is refused in this version). The schedules (US Eastern) live in the managers, so the block sets no CRON_TZ (a crontab variable line applies to
+# every later line of the crontab, not only this block). For paper, add a
+# second trader line with --mode paper (production core only).
+# ============================================================================
+# The data root: ~/oca_data unless OCA_PROD_DATA is set here. While open_crypto's OCA block still writes ~/oca_data,
+# oca_prod runs on its own root (the shadow run, claude_code_docs OCA_PROD_INSTALL_20261119.md): uncomment the line
+# below with the full path (cron does not expand ~ or $HOME in these lines).
+# OCA_PROD_DATA=/full/path/to/oca_prod_data
+# personal 11/19: the model cycles run under the C++ process managers; cron only keeps them running (ensure, every minute;
+# a manager stopped by hand stays stopped until `start`). Schedules: cpp/oca_managers/manager.h (etc/<manager>.json).
+# HA (11/21): every line starts with the DRCM node gate (${DRTRADE_GATE}: osa_prod automate/drtrade_node_gate.sh, set at
+# the top of the crontab), so the same block is safe on the primary and, in the failover cron file, on the AWS backup.
+# The cluster resource stops / starts the managers themselves (automate/oca_ha.sh).
+# 12/04/2026 (personal: "fold the every-minute cron jobs into the SIP/TAM/FAM managers"): this production CIP manager
+# line is the only manager ensure left in cron. Once a minute the CIP manager runs automate/oca_supervise.sh (one
+# node gate check, then `ensure` for every manager in automate/oca_managers.list: the production trader, live_preview,
+# TAM, FAM and news managers and every other core's), so cron no longer starts ~20 gate + ensure shells a minute.
+# Log: $OCA_DATA/logs/oca_supervise.log. Off: touch $OCA_DATA/etc/oca_supervise.off, restart the CIP manager and put
+# the ensure lines (one per list line, as this one) back here.
+* * * * *  ${DRTRADE_GATE:-true} oca_cip_manager.sh || exit 0; OCA_DATA=${OCA_PROD_DATA:-$HOME/oca_data} $HOME/git/oca_prod/automate/oca_cip_manager.sh ensure &>/dev/null
+# the standby readiness check (11/29, after the fail over to AWS; personal: AWS ready to take over 100% of the time):
+# UNGATED, both nodes, every hour at :30 (each FAIL alerted once per 6 h); the 06 ET run also sends the full report
+30 * * * *  OCA_DATA=${OCA_PROD_DATA:-$HOME/oca_data} $HOME/git/oca_prod/automate/oca_standby_check.sh $([ "$(TZ=America/New_York date +\%H)" = 06 ] && echo --report) &>/dev/null
+# <<< OCA_PROD crontab

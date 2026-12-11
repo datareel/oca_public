@@ -1,0 +1,3 @@
+# The ONE repo that runs the primary data download (market data and the news providers): oca_prod or oca_public.
+# personal 11/19: PROD is the primary.
+oca_prod

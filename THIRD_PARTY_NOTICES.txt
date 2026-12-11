@@ -1,0 +1,26 @@
+Open Crypto Analysis (OCA) development (oca_public) - third-party notices
+Verify versions at each release.
+
+Component              Version   License                       How used
+---------------------  --------  ----------------------------  -----------------------------------
+Python (CPython)       3.9+      PSF License                   runtime for every package in python/
+pandas                 any       BSD 3-Clause                  Python dependency
+NumPy                  any       BSD 3-Clause (+ bundled)      Python dependency
+PyJWT                  any       MIT                           Python dependency (Coinbase auth)
+cryptography           any       Apache 2.0 or BSD             Python dependency (Coinbase auth)
+anthropic (Python SDK) any       MIT                           Python dependency (optional, AI core)
+Tk / tkinter           system    Tcl/Tk license (BSD-style)    the oca_monitor windows
+EPDB (encrypted        current   GNU GPL v3 or later           separate program (epdb_auth_tool);
+ password database)                                            called, not linked
+
+oca_prod/ is an offline source copy of oca_prod; its own
+THIRD_PARTY_NOTICES.txt lists the C++ components (DataReel 7.5.2 under the
+GNU LGPL v3 or later, wxWidgets, OpenSSL, libcurl, zlib, Expat, GMP,
+nlohmann/json).
+
+Notes
+- All licenses above are compatible with GNU GPL v3.
+- MIT, BSD and Apache-2.0 components are installed separately and keep
+  their own notices; none is bundled in this repo.
+- OCA is released as source code only; no binaries are distributed
+  (owner 12/09).

@@ -1,0 +1,14 @@
+{
+ "require_peak_window": false,
+ "min_day_trade_score": 0,
+ "max_volume_rank": 1000,
+ "max_spread_pct": 5,
+ "min_depth_usd": 0,
+ "virtual_touch_fill_prob": 0.6,
+ "virtual_participation_pct": 2,
+ "goal_trades_per_day": 5,
+ "max_open_positions": 5,
+ "max_api_errors": 4,
+ "virtual_fast_range_atr": 2.5,
+ "virtual_cash": 8000
+}

@@ -1,0 +1,29 @@
+# oca_public: Open Crypto Analysis, the public source
+
+> OCA is a crypto research and virtual trading system (GPL-3.0-or-later): the C++17 production source on DataReel 7.5.2 in oca_prod/, and its Python development version in python/, held to the C++ by byte-for-byte parity tests. The CIP coins-in-play model, TAM and FAM hold models, forecast cones, news, virtual traders with hard risk limits, and AI agent cores, on Coinbase and Kraken public market data. Every trader here is virtual. Not financial advice.
+
+It runs with no keys; optional keys (`COINGECKO_API_KEY`, `CRYPTOPANIC_API_KEY`, model keys) come only from the environment, the encrypted secrets database or owner-only files and are never printed. A person approves every step (AGENTS.md).
+
+## Guides
+
+- [AGENTS.md](AGENTS.md): rules, what is where, the Python version, tests and parity, changing the code
+- [oca_prod/AGENTS.md](oca_prod/AGENTS.md): the C++ programs: rules, the shortest path, read-only checks
+- [Building](oca_prod/docs/ai/building.md): tools, the CMake build, the self test, the windows
+- [Setting up a node](oca_prod/docs/ai/setup.md): folders, the environment, the data root, first runs, cores, the process managers
+- [Data connections](oca_prod/docs/ai/data-connections.md): Coinbase, Kraken and CoinGecko market data, news providers, keys and the secrets database
+- [AI agent cores](oca_prod/docs/ai/ai-traders.md): backends, keys, cost caps, kill switch, limits
+- [Tests, parity and upgrades](oca_prod/docs/ai/testing-and-upgrades.md): the suites, parity, DataReel upgrades, updating a node
+- [Troubleshooting](oca_prod/docs/ai/troubleshooting.md): read-only checks, problems by area, when to stop
+
+## Reference
+
+- [README](README.md): what oca_public is, the folders, build and test, the license
+- [Why a Python and a C++ version](docs/DEVELOPMENT_MODEL.md): development vs production, which to use, how code moves
+- [docs/](docs/README.md): the documentation index
+- [python/README.md](python/README.md): the Python packages
+- [The AI trader in depth](oca_prod/docs/agents/oca_ai_trader.md)
+- [NOTICE](NOTICE): the additional terms and the scope of the license
+
+## Optional
+
+- [llms-full.txt](llms-full.txt): both AGENTS.md files and every guide in one file

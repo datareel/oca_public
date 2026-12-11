@@ -1,0 +1,51 @@
+# C/C++ template
+# Compiled Object files
+*.slo
+*.lo
+*.o
+*.obj
+
+# Precompiled Headers
+*.gch
+*.pch
+
+# Compiled Dynamic libraries
+*.so
+*.dylib
+*.dll
+*.so.5.0
+
+# Fortran module files
+*.mod
+
+# Compiled Static libraries
+*.lai
+*.la
+*.a
+*.lib
+
+# Executables
+*.exe
+*.out
+*.app
+
+# Debug file
+core.*
+
+# EMACS backup files
+*~
+
+# Python
+__pycache__
+
+# API keys - never commit
+.coinbase_cloud_api_key.json
+cdp_api_key*.json
+
+# C++ build folder (cmake -S cpp -B cpp/build)
+cpp/build/
+cpp/build-stage/
+
+# C++ programs: cmake (cpp/CMakeLists.txt) builds them into cpp/bin on each node; they are never tracked
+/cpp/bin/*
+!/cpp/bin/README.md

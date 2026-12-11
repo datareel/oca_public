@@ -1,0 +1,44 @@
+# oca_managers.list - the OCA production managers the production CIP manager keeps running (owner 12/04/2026: "fold the
+# every-minute cron jobs into the SIP/TAM/FAM managers"). Each line: an automate/ wrapper and its arguments, without
+# `ensure`. automate/oca_supervise.sh runs "<line> ensure" for each, once a minute, from the production CIP manager
+# (its own ensure line is the only one left in automate/oca_prod.crontab). automate/oca_ha.sh stops / starts these too.
+# A manager stopped by hand stays stopped until `start` (ensure honors its stopped mark). '#' lines and blank lines are
+# skipped. To drop a core: take its lines out here (and stop its managers).
+#
+# the production core (the CIP manager itself is the cron line, not listed here)
+oca_trader_manager.sh --api coinbase --mode virtual
+# live_preview (11/20): the trader on the real Coinbase account, every order sent to Coinbase's order preview, nothing
+# placed; its own ledger in trading/coinbase/live_preview (the trade key from the EPDB group coinbase-trade)
+oca_trader_manager.sh --api coinbase --mode live_preview
+oca_hold_manager.sh --model tam
+oca_hold_manager.sh --model fam
+oca_news_manager.sh
+# control_1123 (owner 11/24): a strategy core on the settings from before 11/23 (gates record, no regime overlays),
+# virtual only, so the nightly core scoreboard (01:20, oca_cores scoreboard) measures what the new rules change
+oca_cip_manager.sh --core control_1123
+oca_trader_manager.sh --core control_1123 --api coinbase --mode virtual
+# ai_review (owner 11/24): the AI agent core: production's settings, plus Claude's review of the picks after each CIP
+# run (oca_cores agent, claude_code backend: the logged-in claude, no API key); virtual only
+oca_cip_manager.sh --core ai_review
+oca_trader_manager.sh --core ai_review --api coinbase --mode virtual
+# claude_code_ai_trader (owner 11/25, OSA's ai_trader handoff): Claude places this core's own trades (trade_plan in its
+# agent windows, its CIP manager's market_follow runs oca_cores agent --due; the core's model, daily cap, kill switch
+# cores/claude_code_ai_trader/agent/KILL); the trader trades only its plan; virtual only
+oca_cip_manager.sh --core claude_code_ai_trader
+oca_trader_manager.sh --core claude_code_ai_trader --api coinbase --mode virtual
+# personal (owner 11/25, OSA's peak-hour overlays handoff): the one test core for new rules, production's settings plus
+# peak_overlays (peak / shoulder / off_peak / weekend layers); virtual only; the other cores and PROD stay unchanged
+oca_cip_manager.sh --core personal
+oca_trader_manager.sh --core personal --api coinbase --mode virtual
+# gemini_ai_trader OFF since 12/08/2026 (personal: "turn off the gemini_ai_trader core for now"; uncomment to restore).
+# gemini_ai_trader (owner 11/25): Gemini places this core's own trades, the same conservative start as
+# claude_code_ai_trader through automate/oca_agent_gemini.py (the key: secrets database record oca/gemini/ai/trader);
+# the trader trades only its plan; virtual only
+#off 12/08 personal: oca_cip_manager.sh --core gemini_ai_trader
+#off 12/08 personal: oca_trader_manager.sh --core gemini_ai_trader --api coinbase --mode virtual
+# the AI policy cores trade TAM and FAM too (owner 11/27, oca_prod effd035): each core's hold managers run the
+# model's own schedule (TAM hourly at :10, FAM every 4 hours at :20); the agent names its holds (hold_plan); virtual only
+oca_hold_manager.sh --core claude_code_ai_trader --model tam
+oca_hold_manager.sh --core claude_code_ai_trader --model fam
+#off 12/08 personal: oca_hold_manager.sh --core gemini_ai_trader --model tam
+#off 12/08 personal: oca_hold_manager.sh --core gemini_ai_trader --model fam

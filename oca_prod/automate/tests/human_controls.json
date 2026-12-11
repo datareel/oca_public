@@ -1,0 +1,132 @@
+[
+ {
+  "at": "2026-11-18 05:55",
+  "file": "human/controls.json",
+  "doc": {
+   "day": "2026-11-18",
+   "coins": {
+    "VVV-USD": {
+     "size_factor": 0.5,
+     "reason": "half size"
+    },
+    "ZORA-USD": {
+     "block": true,
+     "reason": "thin"
+    }
+   }
+  }
+ },
+ {
+  "at": "2026-11-18 06:30",
+  "file": "human/commands/h1811180630a.json",
+  "doc": {
+   "time": "2026-11-18T06:30:00",
+   "reason": "test",
+   "action": "cancel_order",
+   "coin": "ICNT-USD",
+   "order": "oca261118ICNTb2"
+  }
+ },
+ {
+  "at": "2026-11-18 11:00",
+  "file": "human/commands/h1811181100a.json",
+  "doc": {
+   "time": "2026-11-18T11:00:00",
+   "reason": "test",
+   "action": "raise_stop",
+   "coin": "VVV-USD",
+   "price": 20.0
+  }
+ },
+ {
+  "at": "2026-11-18 11:30",
+  "file": "human/commands/h1811181130a.json",
+  "doc": {
+   "time": "2026-11-18T11:30:00",
+   "reason": "test",
+   "action": "raise_stop",
+   "coin": "VVV-USD",
+   "price": 19.0
+  }
+ },
+ {
+  "at": "2026-11-18 12:00",
+  "file": "human/controls.json",
+  "doc": {
+   "day": "2026-11-18",
+   "pause_entries": {
+    "all": true,
+    "reason": "lunch"
+   },
+   "coins": {
+    "VVV-USD": {
+     "size_factor": 0.5,
+     "reason": "half size"
+    }
+   }
+  }
+ },
+ {
+  "at": "2026-11-18 13:00",
+  "file": "human/commands/h1811181300a.json",
+  "doc": {
+   "time": "2026-11-18T13:00:00",
+   "reason": "test",
+   "action": "cancel_buys",
+   "coin": "*"
+  }
+ },
+ {
+  "at": "2026-11-18 15:00",
+  "file": "human/commands/h1811181500a.json",
+  "doc": {
+   "time": "2026-11-18T15:00:00",
+   "reason": "test",
+   "action": "sell_now",
+   "coin": "VVV-USD"
+  }
+ },
+ {
+  "at": "2026-11-18 15:05",
+  "file": "human/commands/h1811181505a.json",
+  "doc": {
+   "time": "2026-11-18T14:00:00",
+   "reason": "test",
+   "action": "sell_now",
+   "coin": "ICNT-USD"
+  }
+ },
+ {
+  "at": "2026-11-18 15:10",
+  "file": "human/commands/h1811181510a.json",
+  "doc": {
+   "time": "2026-11-18T15:10:00",
+   "reason": "test",
+   "action": "buy_more",
+   "coin": "ICNT-USD"
+  }
+ },
+ {
+  "at": "2026-11-18 15:15",
+  "file": "human/commands/h1811181515a.json",
+  "doc": {
+   "time": "2026-11-18T15:15:00",
+   "reason": "test",
+   "action": "raise_stop",
+   "coin": "PROS-USD",
+   "price": 0.6
+  }
+ },
+ {
+  "at": "2026-11-18 16:00",
+  "file": "human/controls.json",
+  "text": "{torn"
+ },
+ {
+  "at": "2026-11-18 16:30",
+  "file": "human/controls.json",
+  "doc": {
+   "day": "2026-11-18"
+  }
+ }
+]
