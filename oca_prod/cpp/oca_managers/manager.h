@@ -322,7 +322,7 @@ static const size_t HISTORY_KEEP = 2000;
 inline const std::vector<std::string> &JOBS() {
   static const std::vector<std::string> v{"market_follow", "cip", "cip_feed", "shorts_scan", "cone_forecast", "market_import", "validate", "cone_score", "regression_fit",
                                           "cone_fit", "trader_cycle", "shorts_cycle", "winter_cycle", "flatten", "tam", "fam", "news", "check", "patterns",
-                                          "tam_cone_forecast", "fam_cone_forecast", "tam_cone_fit", "fam_cone_fit", "db_import", "archive", "hourly_report", "breaking", "scoreboard", "site_export", "event_wake"};
+                                          "tam_cone_forecast", "fam_cone_forecast", "tam_cone_fit", "fam_cone_fit", "db_import", "archive", "hourly_report", "breaking", "scoreboard", "site_export", "event_wake", "pl_report"};
   return v;
 }
 inline bool known_job(const std::string &j) { return std::find(JOBS().begin(), JOBS().end(), j) != JOBS().end(); }
@@ -341,7 +341,8 @@ inline json default_config(const std::string &kind) {
                 {"at": "00:40", "jobs": ["validate", "cone_score"]},
                 {"at": "01:00", "jobs": ["regression_fit", "cone_fit", "tam_cone_fit", "fam_cone_fit"]},
                 {"at": "01:10", "jobs": ["archive"]}, {"at": "01:20", "jobs": ["scoreboard"]},
-                {"at": "02:20", "days": [6], "jobs": ["patterns"]}, {"at": "23:58", "jobs": ["site_export"]}],
+                {"at": "02:20", "days": [6], "jobs": ["patterns"]}, {"at": "23:58", "jobs": ["site_export"]},
+                {"at": "23:59", "jobs": ["pl_report"]}],
       "tasks": [{"every_min": 15, "offset_min": 5, "jobs": ["site_export"]}]})JSON");
   if(kind == "oca_trader_manager")
     return json::parse(R"JSON({"api": "coinbase", "mode": "virtual", "cycle_sec": 60, "catchup_min": 5, "flatten_at": "23:55",
@@ -528,6 +529,27 @@ struct Manager {
   int64_t sup_minute = -1;
   json sup_last;
   std::map<std::string, int> fails;             // job -> failed runs in a row
+  // the program's own update (owner 12/23/2026: "add, change, or remove a core without a restart"): when the manager's
+  // program file is replaced by a new build (automate/oca_build.sh and rsync rename a new file in), the manager starts
+  // itself again into it at the first quiet moment (no job, nothing queued, no supervisor run), with the same pid and
+  // arguments (exec): the slots already run come back from history.jsonl, a pause carries over. Checked every 10 s; a
+  // new file must look the same on two checks in a row. Config "reload_on_update": false keeps the old program.
+  std::function<bool()> program_updated;        // none: never (tests, the plan)
+  std::function<void()> reexec;                 // returns only when the exec failed
+  int64_t update_tick = -1;
+  void self_update(double now) {
+    if(!program_updated || !reexec || child || !queue.empty() || sup || stopping) return;
+    int64_t tick = (int64_t)std::floor(now / 10.0);
+    if(tick == update_tick) return;
+    update_tick = tick;
+    if(!cfg.value("reload_on_update", true) || !program_updated()) return;
+    log.info("the program file was updated: starting again into the new build (same pid; no slot runs twice)");
+    state_last.clear();
+    write_state(now);
+    reexec();
+    log.error("could not start the new build; the old one keeps running until a restart");
+    program_updated = nullptr;
+  }
   // performance review 12/04: the slots of a day are made once per day and config (a trader's day is ~1,435 slots, made
   // six times a second before), and state.json is written when it changes (at least every STATE_EVERY_SEC for its
   // heartbeat field; hang checks read the heartbeat file, which is still touched every loop)
@@ -824,6 +846,7 @@ struct Manager {
     }
     prune_done(now);
     write_state(now);
+    self_update(now);
   }
 
   int serve(volatile sig_atomic_t *term) {

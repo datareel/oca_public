@@ -329,6 +329,7 @@ class Trader:
         self._record_controls()
         self._human_commands(rows, prices)
         self._manage_exits(rows, prices)
+        self._news_exits()
         entered = []
         if getattr(self, 'policy_mode', False):     # a policy core: the newest plan replaces the earlier one, so a working
             sp = self.ledger.state()                # buy of a coin the newest plan no longer names is cancelled (none filled)
@@ -379,8 +380,13 @@ class Trader:
                     self._cancel(o, 'the AI plan moved the buy to %r' % new_buy[p])
                 self._repriced.add(p)
             gp = self.goal_plan(self.ledger.state(), prices)
+            crash = self._btc_crash()
             if self._controls['pause']:
                 note = f"human: entries paused ({self._controls['pause']})"
+            elif crash:                         # btc_crash_cancel act: no buy works into a BTC crash
+                for o in self.ledger.state().open_orders(purpose='entry'):
+                    self._cancel(o, crash)
+                note = crash
             elif gp and gp.stop:
                 if gp.cancels_working:          # the overtrading guard keeps the buys it counted
                     for o in self.ledger.state().open_orders(purpose='entry'):
@@ -436,6 +442,68 @@ class Trader:
             self.ledger.append('human', id=hid, action=d.get('action'), coin=d.get('coin'), reason=d.get('reason', ''),
                                result=result)
 
+    def _sell_at_market(self, coin: str, reason: str) -> str:
+        """Cancel the coin's working orders (with `reason`), then a market sell of what the trader holds (a flatten
+        order): 'sold N', 'waiting' (a cancel still pending: the next cycle sells), 'selling' or 'nothing held'."""
+        state = self.ledger.state()
+        for o in state.open_orders(coin):
+            if o['purpose'] != 'flatten':
+                self._cancel(o, reason)
+        self._sync()
+        state = self.ledger.state()
+        if [o for o in state.open_orders(coin) if o['purpose'] != 'flatten']:
+            return 'waiting'
+        h = state.held().get(coin)
+        if not h:
+            return 'nothing held'
+        if state.open_orders(coin, 'flatten'):
+            return 'selling'
+        version = 1 + sum(1 for o in state.orders.values() if o['product'] == coin and o['purpose'] == 'flatten')
+        self._place(planner.flatten_intent(coin, h.qty, self.day, version))
+        return 'sold %.8g' % h.qty
+
+    def _news_exits(self) -> None:
+        """news_exit (the 12/23 simulator night): a held coin named by a bearish weight 3 hack / delisting /
+        insolvency headline of breaking.json is sold at the market (act) or noted (record): one news_exit line per
+        coin and headline; act tries again each cycle until the coin is sold."""
+        if self.settings.news_exit == 'off':
+            return
+        held = self.ledger.state().held()
+        for p, it in entry_gates.news_exits(getattr(self, 'news_file', None), held):
+            iid = str(it.get('id') or '')
+            done = [r for r in self.ledger.records if r.get('event') == 'news_exit' and r.get('product') == p
+                    and r.get('item') == iid]
+            if done and (self.settings.news_exit == 'record' or done[-1].get('result', '').startswith(('sold', 'selling'))
+                         or p not in self.ledger.state().held()):
+                continue
+            title, source = str(it.get('title') or ''), str(it.get('source') or '')
+            result = 'recorded' if self.settings.news_exit == 'record' else \
+                self._sell_at_market(p, 'breaking news: %s' % title)
+            self.ledger.append('news_exit', product=p, item=iid, mode=self.settings.news_exit, title=title,
+                               source=source, result=result)
+            log.warning('news exit %s (%s): %s', p, result, title)
+
+    def _btc_crash(self) -> str:
+        """btc_crash_cancel (the 12/23 simulator night): the reason when BTC is btc_crash_pct or more under its high of
+        the last btc_crash_min minutes, else ''. record: a btc_crash line at most once per btc_crash_min, the buys go
+        on; act: the reason (the cycle cancels the working buys and places none)."""
+        s = self.settings
+        if s.btc_crash_cancel == 'off':
+            return ''
+        rf = getattr(self, 'regime_file', None)
+        mdir = os.path.dirname(str(rf)) if rf else ''
+        now_ts = self.now.replace(tzinfo=early.ET).timestamp() if self.now.tzinfo is None else self.now.timestamp()
+        ch = early.btc_crash(mdir, now_ts, s.btc_crash_min)
+        if not (ch == ch and ch <= -s.btc_crash_pct / 100):
+            return ''
+        why = 'BTC %s from its %d minute high: alts fall with it' % (early.pct(ch), s.btc_crash_min)
+        if s.btc_crash_cancel == 'act':
+            return why
+        since = (self.now - datetime.timedelta(minutes=s.btc_crash_min)).isoformat(timespec='seconds')
+        if not any(r.get('event') == 'btc_crash' and r.get('time', '') > since for r in self.ledger.records):
+            self.ledger.append('btc_crash', mode='record', reason=why, btc_change=ch)
+        return ''
+
     def _do_human(self, d: dict, rows: dict, prices: dict) -> str:
         action, coin = d['action'], str(d.get('coin', ''))
         state = self.ledger.state()
@@ -451,21 +519,7 @@ class Trader:
             self._cancel(o, 'human: cancel order')
             return 'cancelled'
         if action == 'sell_now':
-            for o in state.open_orders(coin):
-                if o['purpose'] != 'flatten':
-                    self._cancel(o, 'human: sell now')
-            self._sync()
-            state = self.ledger.state()
-            if [o for o in state.open_orders(coin) if o['purpose'] != 'flatten']:
-                return 'waiting'                # a cancel still pending: the next cycle sells
-            h = state.held().get(coin)
-            if not h:
-                return 'nothing held'
-            if state.open_orders(coin, 'flatten'):
-                return 'selling'
-            version = 1 + sum(1 for o in state.orders.values() if o['product'] == coin and o['purpose'] == 'flatten')
-            self._place(planner.flatten_intent(coin, h.qty, self.day, version))
-            return 'sold %.8g' % h.qty
+            return self._sell_at_market(coin, 'human: sell now')
         # raise_stop
         price = human._f(d.get('price'))
         h = state.held().get(coin)

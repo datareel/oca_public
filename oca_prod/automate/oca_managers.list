@@ -3,7 +3,9 @@
 # `ensure`. automate/oca_supervise.sh runs "<line> ensure" for each, once a minute, from the production CIP manager
 # (its own ensure line is the only one left in automate/oca_prod.crontab). automate/oca_ha.sh stops / starts these too.
 # A manager stopped by hand stays stopped until `start` (ensure honors its stopped mark). '#' lines and blank lines are
-# skipped. To drop a core: take its lines out here (and stop its managers).
+# skipped. This file is the TEMPLATE: the live list is $OCA_DATA/etc/oca_managers.list (12/23/2026, personal: "add, change, or
+# remove a core without a restart"), made from this one by the first automate/oca_core.sh add / remove; the supervisor
+# starts a line added there and stops a line taken out, within a minute (docs/NO_RESTART.md).
 #
 # the production core (the CIP manager itself is the cron line, not listed here)
 oca_trader_manager.sh --api coinbase --mode virtual
@@ -21,6 +23,8 @@ oca_trader_manager.sh --core control_1123 --api coinbase --mode virtual
 # run (oca_cores agent, claude_code backend: the logged-in claude, no API key); virtual only
 oca_cip_manager.sh --core ai_review
 oca_trader_manager.sh --core ai_review --api coinbase --mode virtual
+# claude_code_ai_trader back ON 12/21/2026 for the peak hours only (personal: "Turn the claude code trader back on but
+# for peek hours only"): core.json agent.windows 08:00-14:00 ET every 5 min (cip_peak_hours.csv activity >= 1.1).
 # claude_code_ai_trader (owner 11/25, OSA's ai_trader handoff): Claude places this core's own trades (trade_plan in its
 # agent windows, its CIP manager's market_follow runs oca_cores agent --due; the core's model, daily cap, kill switch
 # cores/claude_code_ai_trader/agent/KILL); the trader trades only its plan; virtual only

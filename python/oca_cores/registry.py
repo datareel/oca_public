@@ -215,7 +215,7 @@ def _number(v):
 def check_agent(ag, where):
     """The agent block (oca_cores/agent.py; OSA's ai_trader keys, 11/25). Raises CoreError on a bad key or value."""
     for k, v in ag.items():
-        if k in ('enabled', 'own_trades', 'live_ok'):
+        if k in ('enabled', 'own_trades', 'live_ok', 'event_crypto_only', 'web_search'):
             if not isinstance(v, bool):
                 raise CoreError('%s: agent.%s must be true or false' % (where, k))
         elif k == 'backend':

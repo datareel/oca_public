@@ -14,7 +14,7 @@ after the plan trades at the sell price, then work their stop and target (and ho
 open short again moves its stop and target; `{"side": "short", "cover": true}` covers it at the next price. Only the
 perpetual coins; the agent's KILL file stops new ones; its policy cap max_position_dollars caps the size; the winter
 max_open does not count them. For an AI core set `"trend_short": false, "flush_long": false` in its
-winter_settings.json so the book holds only the AI's own shorts.
+winter_settings.json so the book holds only the AI's own shorts. 12/21 fix: an AI short works from the first plan of the unbroken run of plans naming the same coin at the same sell price (before, only a bar after the newest plan counted, so with a plan every 5 minutes a limit sell almost never filled), never from a bar before that coin's last AI short closed (account.json ai_closed_at); a replay (--now) reads only the plans up to then.
 
 | | |
 |---|---|

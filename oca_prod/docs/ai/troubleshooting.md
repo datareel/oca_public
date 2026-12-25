@@ -18,6 +18,8 @@ Rules: [AGENTS.md](../../AGENTS.md) section 1. Start read-only; propose a fix, l
 | a keyed source "not configured" | its key is not in the job's environment | `drsecrets.sh check <group>`; the job's `OCA_KEYS_GROUPS` |
 | `ERROR - oca_keys` | no secrets database, or it is locked | `drsecrets.sh status` |
 | an empty CIP list | quiet market, or no fresh candles | the cip log; `oca_fetch candles ... --days 1` |
+| a core's managers do not start | not in the live list, or `etc/oca_supervise.off` exists | `automate/oca_core.sh list`; the production CIP manager's log |
+| a manager still runs the old build | a job was running, or `"reload_on_update": false` in its config | its log: "starting again into the new build" |
 | the AI core does nothing | outside `windows`, cost cap reached, `agent/KILL` present, CLI not logged in | `ls cores/<core>/agent/`; the agent log |
 | a window will not start | built without wxWidgets, or no display | `automate/oca_launcher.sh --check` |
 | build: a missing header | a -devel package | [building.md](building.md) section 1 |

@@ -24,6 +24,7 @@ main ~/oca_data is the live open_crypto's). The DEV crontab block is a file only
 | oca_public_dev.crontab | the DEV crontab block: only the managers' ensure lines (its own markers, --core dev, virtual only); never installed by a script |
 | oca_upload.sh | upload a folder to the website only when website/<site>.updaters names oca_public; dry run unless --go |
 | oca_run.sh | the job runner the managers call: core env, main-root guard, one run per job (flock), logs, good-run stamps |
+| oca_pl_report.py | the daily P/L report by core and book (12/21/2026; oca_prod's twin, a42f80b): every core's CIP, shorts and winter books realized net of fees for the day and since 12/08 (winter per setup), TAM/FAM holds marked; var/oca_pl_report/<day>.md + latest.md (oca_run.sh pl_report, the CIP manager's 23:59 job); --send needs oca_prod's alert sender |
 | oca_osa_news.sh | OSA's news database as an input (oca_run.sh osa_news, oca_prod's twin): osa_prod's `automate/osa_news.sh feed` read only with OCA's own cursor, the new items for the crypto-linked listings into var/oca_osa_news/items/ (OCA_OSA_REPO) |
 | oca_agent_gemini.py | the Gemini plug-in of the AI agent cores (backend command, reply file; oca_prod's same program): one Gemini API request with no tools, the decision file, the run's cost on stdout; GEMINI_API_KEY from the secrets database record oca/gemini/ai/trader, header only (a gemini core) |
 | oca_settings_gui.sh | the settings window on a core's trade_settings.json (--core dev); refuses the main root like the managers |

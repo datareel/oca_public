@@ -135,6 +135,12 @@ class TradeSettings:
     no_long_end: str = ''
     unlock_gate: str = 'off'                    # no long from unlock_days_before days ahead of an etc/oca_unlocks.json unlock
     unlock_days_before: int = 7
+    # Fast moves and outages (the 12/23 simulator night): act (default) / record / off
+    btc_crash_cancel: str = 'act'               # BTC btc_crash_pct under its high of the last btc_crash_min minutes: cancel the working buys, no new ones
+    btc_crash_pct: float = 2.0
+    btc_crash_min: int = 60
+    news_exit: str = 'act'                      # sell a held coin at the market on a bearish weight 3 hack / delisting / insolvency headline
+    bars_net_budget_sec: int = 30               # a cycle's seconds of bar downloads, then market_follow's cache (also after a failed download); 0 = no cap
     # TAM / FAM hold trading (hold_trader.py): each model's plans followed on its own virtual account
     hold_virtual_cash: float = 25000.0          # each model's virtual account starts with this cash
     hold_plan_dollars: float = 2500.0           # a plan's full size in dollars (its entry, adds and sells are parts of it)
@@ -280,6 +286,17 @@ class TradeSettings:
             if g not in ('record', 'block', 'off'):
                 raise TradeConfigError('chase_gate, flow_gate, btc_gate and unlock_gate must be record, block or off, '
                                        f'not {g!r}')
+        for k in ('btc_crash_cancel', 'news_exit'):
+            if getattr(out, k) not in ('act', 'record', 'off'):
+                raise TradeConfigError(f'{k} must be act, record or off, not {getattr(out, k)!r}')
+        if isinstance(out.btc_crash_pct, bool) or not isinstance(out.btc_crash_pct, (int, float)) \
+                or not 0 < out.btc_crash_pct < 100:
+            raise TradeConfigError('btc_crash_pct must be over 0 and under 100')
+        if not isinstance(out.btc_crash_min, int) or isinstance(out.btc_crash_min, bool) or out.btc_crash_min < 15:
+            raise TradeConfigError('btc_crash_min must be 15 or more')
+        if not isinstance(out.bars_net_budget_sec, int) or isinstance(out.bars_net_budget_sec, bool) \
+                or out.bars_net_budget_sec < 0:
+            raise TradeConfigError('bars_net_budget_sec must be 0 (no cap) or more')
         if out.flow_window_min < 5:
             raise TradeConfigError('flow_window_min must be 5 or more')
         if out.unlock_days_before < 0:

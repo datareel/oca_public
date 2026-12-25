@@ -16,7 +16,7 @@ import time
 
 from . import records as R
 from .cockpit_app import parse_args
-from .common import data_roots, et_day, main_root, pal
+from .common import keep_roots_fresh, data_roots, et_day, main_root, pal
 
 
 def root_of(data, core):
@@ -60,6 +60,7 @@ class RecordsWindow:
         labels = [r.label for r in self.roots]
         self.root_v = tk.StringVar(value=next((r.label for r in self.roots if r.name == core), labels[0]))
         rc = ttk.Combobox(bar, textvariable=self.root_v, values=labels, state='readonly', width=44)
+        keep_roots_fresh(self.root, rc, self.roots, main, self.root_v)   # 12/23: new cores with no restart
         rc.pack(side='left', padx=4)
         self.mode_v = tk.StringVar(value=mode or 'virtual')
         if kind != 'learn':

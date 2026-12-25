@@ -464,6 +464,7 @@ SettingsFrame::SettingsFrame(const std::string &main_root, const std::string &co
   bar->Add(new wxStaticText(p, wxID_ANY, "Data"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
   roots_ = DataRoots(main_root);
   root_pick_ = RootChoice(p, roots_, core);
+  KeepRootsFresh(this, root_pick_, &roots_, main_root);
   root_pick_->Bind(wxEVT_CHOICE, [this](wxCommandEvent &) {
     if(trader_->Unsaved() + models_->Unsaved() + managers_->Unsaved() &&
        !Ask(this, "Switch", "Drop the unsaved changes?", "Drop them")) return;

@@ -255,6 +255,7 @@ class FlowFrame : public wxFrame {
     bar->Add(title, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
     roots_ = DataRoots(main_root);
     root_ = RootChoice(p, roots_, core);
+    KeepRootsFresh(this, root_, &roots_, main_root);
     mode_ = new wxChoice(p, wxID_ANY);
     day_ = new wxChoice(p, wxID_ANY);
     live_ = new wxCheckBox(p, wxID_ANY, "Live");

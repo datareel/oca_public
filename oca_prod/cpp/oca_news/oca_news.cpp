@@ -36,10 +36,12 @@ NOT FINANCIAL ADVICE: for data analysis only; see NOTICE.
 //   oca_news feed [--day D]   the day's headlines, hot list and cases into the News / News learning DB feeds
 //
 // Options: --settings FILE (news_api), --products FILE (PRODUCT rows as JSONL instead of the live Coinbase
-// snapshot), --replay DIR (recorded answers: DIR/index.json), --now UNIX (tests).
+// snapshot; a missing FILE counts as a failed products call: fetch then reads the newest market_follow snapshot), --replay DIR (recorded answers: DIR/index.json), --now UNIX (tests).
 // ----------------------------------------------------------- //
 #include <ctime>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <fstream>
 #include <iostream>
 #include <sstream>
@@ -64,6 +66,47 @@ static std::string head_chars(const std::string &s, size_t n) {
   return s.substr(0, std::min(i, s.size()));
 }
 
+// ---- cli.py index_products ----
+// The products a fetch matches headlines to. A failed products call must not stop the news (sim 12/23: a Coinbase
+// 503 or 429 ended every fetch before any feed was read): `live` (Coinbase, then CoinGecko), then the newest
+// market_follow snapshot ($OCAvar/oca_market/products/<day>.jsonl, its last row per product, in first-seen order),
+// then none (the headlines are stored unmatched; the rating and the breaking rules read the text alone).
+// `note` = "" when live.
+static std::vector<py::Row> index_products(const std::function<std::vector<py::Row>()> &live, const std::string &var,
+                                           std::string &note) {
+  std::string err;
+  try { note.clear(); return live(); } catch(const std::exception &e) { err = e.what(); }
+  std::string d = var + "/oca_market/products";
+  std::vector<std::string> days;
+  std::error_code ec;
+  if(std::filesystem::is_directory(d, ec))
+    for(auto &f : std::filesystem::directory_iterator(d, ec)) {
+      std::string n = f.path().filename().string();
+      if(n.size() > 6 && n.compare(n.size() - 6, 6, ".jsonl") == 0) days.push_back(n);
+    }
+  std::sort(days.begin(), days.end());
+  for(auto it = days.rbegin(); it != days.rend(); ++it) {
+    std::vector<py::Row> rows;
+    std::map<std::string, size_t> at;
+    std::ifstream in(d + "/" + *it);
+    std::string line;
+    while(std::getline(in, line)) {
+      py::Row r;
+      try { r = bars::parse_row(line); } catch(...) { continue; }
+      std::string pid = r.s("product_id");
+      if(pid.empty()) continue;
+      auto f = at.find(pid);
+      if(f == at.end()) { at[pid] = rows.size(); rows.push_back(r); } else rows[f->second] = r;
+    }
+    if(!rows.empty()) {
+      note = "products: " + err + "; using the snapshot of " + it->substr(0, it->size() - 6) + " (" + std::to_string(rows.size()) + " products)";
+      return rows;
+    }
+  }
+  note = "products: " + err + "; no snapshot either, the headlines are stored unmatched";
+  return {};
+}
+
 int main(int argc, char **argv) {
   if(argc < 2) { std::cerr << "usage: oca_news fetch|hot|breaking|learn|feed [options]\n"; return 2; }
   std::string cmd = argv[1], settings_path, products_path, replay, day;
@@ -84,9 +127,18 @@ int main(int argc, char **argv) {
   std::string var = env.get("OCAvar", env.var());
   newsdb::Store st(var);
   auto products = [&]() -> std::vector<py::Row> {
-    if(!products_path.empty()) return bars::read_lines(products_path);
+    if(!products_path.empty()) {
+      if(!std::filesystem::exists(products_path)) throw std::runtime_error("products file " + products_path + " not found");
+      return bars::read_lines(products_path);
+    }
     providers::MarketData md;
     return md.products("USD", {"coinbase"});
+  };
+  // fetch: Coinbase, then CoinGecko (the products backup), then the snapshot (index_products)
+  auto fetch_products = [&]() -> std::vector<py::Row> {
+    if(!products_path.empty()) return products();
+    providers::MarketData md;
+    return md.products("USD", {"coinbase", "coingecko"});
   };
   try {
     if(cmd == "fetch") {
@@ -100,7 +152,9 @@ int main(int argc, char **argv) {
           return slurp(replay + "/" + index[url].get<std::string>());
         };
       }
-      newsdb::Index idx = newsdb::index(products());
+      std::string note;
+      newsdb::Index idx = newsdb::index(index_products(fetch_products, var, note));
+      if(!note.empty()) std::cout << note << "\n";
       std::vector<Obj> status;
       std::vector<Obj> items = news::NewsData(settings, get).fetch(status);
       std::vector<Obj> fresh = newsdb::add(st, items, idx, now);
@@ -159,8 +213,12 @@ int main(int argc, char **argv) {
       return 0;
     }
     if(cmd == "learn") {
-      std::string path;
-      auto fresh = newsdb::save_cases(st, newsdb::cases(st, products(), now), now, path);
+      std::string path, note;
+      // the snapshot when the products call fails (sim 12/23: the news job ended rc 1 in an outage)
+      std::vector<py::Row> rows = index_products(fetch_products, var, note);
+      if(!note.empty()) std::cout << note << "\n";
+      if(rows.empty()) { std::cout << "learn: skipped, no products\n"; return 0; }
+      auto fresh = newsdb::save_cases(st, newsdb::cases(st, rows, now), now, path);
       std::cout << fresh.size() << " new cases -> " << path << "\n";
       std::cout << newsdb::summary(st).dumps(1) << "\n";
       return 0;

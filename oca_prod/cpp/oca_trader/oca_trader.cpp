@@ -65,6 +65,7 @@ NOT FINANCIAL ADVICE: for data analysis only; see NOTICE.
 #include "trader_page.h"
 #include "hold_trader.h"
 #include "trader.h"
+#include "bars_fallback.h"
 
 using namespace oca;
 using namespace oca::trader;
@@ -79,6 +80,19 @@ static Bars to_bars(const std::vector<py::Row> &rows) {
     b.close.push_back(kv.second->f("close")); b.volume.push_back(kv.second->f("volume"));
   }
   return b;
+}
+
+// a real run's bars loader: bars_net_budget_sec of downloads a cycle, then (and after a failed download, which is not
+// tried again this cycle) market_follow's cache (bars_fallback.h; the 12/23 simulator night)
+static BarsLoader with_fallback(BarsLoader fetch, const std::string &var, const TradeSettings &settings, int64_t now) {
+  auto cb = std::make_shared<fallback::CycleBars<Bars>>();
+  cb->fetch = std::move(fetch);
+  cb->to_frame = [](const std::vector<py::Row> &rows) { return to_bars(rows); };
+  cb->market_dir = var + "/oca_market";
+  cb->budget_sec = settings.bars_net_budget_sec;
+  cb->now = now;
+  cb->log = [](const std::string &m) { std::cerr << "oca_trader: " << m << "\n"; };
+  return [cb](const std::string &p) { return (*cb)(p); };
 }
 
 static std::string cip_stamp(int64_t t) {
@@ -326,13 +340,13 @@ int main(int argc, char **argv) {
       std::unique_ptr<providers::MarketData> lmd(new providers::MarketData());
       std::string var = env.get("OCAvar", env.var());
       providers::MarketData *m = lmd.get();
-      BarsLoader lloader = [m, var, now](const std::string &p) {
+      BarsLoader lloader = with_fallback([m, var, now](const std::string &p) {
         bars::BarStore store(*m, var);
         store.now = [now]() { return now; };
         auto rows = store.candles(p, "FIVE_MINUTE", now - 3 * 3600, now);
         if(rows.empty()) throw std::runtime_error(p + " candles: no data");
         return to_bars(rows);
-      };
+      }, var, settings, now);
       Trader lt(mode, settings, tp, &live_broker, plan_file.empty() ? tp.plan_file() : plan_file,
                 (cmd == "cycle" || cmd == "flatten" || cmd == "kill" || cmd == "manual") ? lloader : BarsLoader(), clk, [](int) {});
       tp_trader = &lt;
@@ -423,6 +437,7 @@ int main(int argc, char **argv) {
       std::cout << mode << " account reset to " << py::f(c, 2) << "; the old one is in " << arch << "\n";
       return 0;
     }
+    if(replay.empty() && loader) loader = with_fallback(loader, env.get("OCAvar", env.var()), settings, now);
     Trader t(mode, settings, tp, &broker, plan_file.empty() ? tp.plan_file() : plan_file,
              (cmd == "cycle" || cmd == "flatten" || cmd == "kill" || cmd == "manual") ? loader : BarsLoader(), clk, [](int) {});
     if(!replay.empty()) t.sleep_fn = [](int) {};

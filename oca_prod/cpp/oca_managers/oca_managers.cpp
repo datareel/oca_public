@@ -164,9 +164,9 @@ int main(int argc, char **argv) {
     m->plan_day = [screeners]() { return plan_day_of(screeners); };
     m->label = label;
     if(production) m->alert = [repo](const std::string &t) { push_alert(repo, t); };
-    // the production CIP manager keeps the other managers running (automate/oca_managers.list), unless
-    // etc/oca_supervise.off exists at its start (then the ensure lines go back in cron)
-    if(base == "oca_cip_manager" && core.empty() && !exists(etc + "/oca_supervise.off"))
+    // the production CIP manager keeps the other managers running (the managers list, automate/oca_supervise.sh);
+    // etc/oca_supervise.off turns that off: the script reads it every minute (12/23: no restart; before, only at start)
+    if(base == "oca_cip_manager" && core.empty())
       m->supervise_argv = {repo + "/automate/oca_supervise.sh"};
     if(!core.empty()) m->child_env["OCA_CORE"] = core;
     if(base == "oca_trader_manager") { m->child_env["OCA_TRADER_MODE"] = mode; m->child_env["OCA_TRADER_API"] = api; }
@@ -287,10 +287,53 @@ int main(int argc, char **argv) {
   RealRunner runner;
   Log lg;
   lg.path = logs + "/" + base + ".log";
-  lg.console = foreground;
+  lg.console = foreground && !getenv("OCA_MGR_REEXEC");
+  // the program file at the start: a new build renamed over it later is a new inode (manager.h self_update)
+  std::string self_exe;
+  struct stat self_st{};
+  {
+    char buf[4096];
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    if(n > 0) self_exe = std::string(buf, (size_t)n);
+    if(self_exe.size() > 10 && self_exe.compare(self_exe.size() - 10, 10, " (deleted)") == 0) self_exe.clear();
+    if(!self_exe.empty() && stat("/proc/self/exe", &self_st) != 0) self_exe.clear();
+  }
   try {
     auto m = make(clk, runner, lg, files, logs);
     if(!m->acquire()) { lg.warning(label + ": another manager holds the lock"); return 3; }
+    // a start into a new build: the pause it had (OCA_MGR_PAUSED, set by reexec below) carries over
+    if(const char *pz = getenv("OCA_MGR_PAUSED")) { m->paused = true; m->reason = pz; }
+    unsetenv("OCA_MGR_PAUSED");
+    unsetenv("OCA_MGR_REEXEC");
+    if(!self_exe.empty()) {
+      auto seen = std::make_shared<std::pair<dev_t, ino_t>>(self_st.st_dev, self_st.st_ino);
+      dev_t dev0 = self_st.st_dev; ino_t ino0 = self_st.st_ino;
+      m->program_updated = [self_exe, dev0, ino0, seen]() {
+        struct stat sb;
+        if(stat(self_exe.c_str(), &sb) != 0 || !S_ISREG(sb.st_mode) || access(self_exe.c_str(), X_OK) != 0) return false;
+        if(sb.st_dev == dev0 && sb.st_ino == ino0) return false;
+        bool steady = seen->first == sb.st_dev && seen->second == sb.st_ino;    // the same new file on two checks
+        *seen = {sb.st_dev, sb.st_ino};
+        return steady;
+      };
+      std::vector<std::string> av{self_exe};
+      if(!core.empty()) { av.push_back("--core"); av.push_back(core); }
+      if(base == "oca_hold_manager") { av.push_back("--model"); av.push_back(model); }
+      if(base == "oca_trader_manager") { av.push_back("--api"); av.push_back(api); av.push_back("--mode"); av.push_back(mode); }
+      av.push_back("start");
+      av.push_back("--foreground");
+      Manager *mp = m.get();
+      m->reexec = [av, mp]() {
+        if(mp->paused) setenv("OCA_MGR_PAUSED", mp->reason.c_str(), 1);
+        setenv("OCA_MGR_REEXEC", "1", 1);
+        std::vector<char *> argv2;
+        for(auto &a : av) argv2.push_back(const_cast<char *>(a.c_str()));
+        argv2.push_back(nullptr);
+        execv(argv2[0], argv2.data());          // the lock is O_CLOEXEC: the new program takes it again
+        unsetenv("OCA_MGR_PAUSED");
+        unsetenv("OCA_MGR_REEXEC");
+      };
+    }
     return m->serve(&g_term);
   } catch(const std::exception &e) {
     lg.error(label + ": " + e.what());

@@ -159,6 +159,7 @@ class ManualFrame : public wxFrame {
     bar->Add(title, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
     roots_ = DataRoots(main_root);
     root_ = RootChoice(p, roots_, core);
+    KeepRootsFresh(this, root_, &roots_, main_root);
     mode_ = new wxChoice(p, wxID_ANY);
     bar->Add(root_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     bar->Add(new wxStaticText(p, wxID_ANY, "Account"), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);

@@ -474,6 +474,7 @@ class ModelsFrame : public wxFrame {
     bar->Add(title, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
     roots_ = DataRoots(main_root);
     root_ = RootChoice(p, roots_, core);
+    KeepRootsFresh(this, root_, &roots_, main_root);
     bar->Add(root_, 0, wxALIGN_CENTER_VERTICAL);
     top->Add(bar, 0, wxEXPAND | wxALL, 8);
     nb_ = new wxNotebook(p, wxID_ANY);

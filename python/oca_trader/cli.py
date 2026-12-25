@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import shutil
+import time
 from pathlib import Path
 
 from oca_cip import logsetup
@@ -51,14 +52,22 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def coinbase_bars_loader():
-    """The last 3 hours of 5 minute bars from the OCA market data layer (Coinbase, Kraken backup)."""
+def coinbase_bars_loader(settings=None, env=None):
+    """The last 3 hours of 5 minute bars from the OCA market data layer (Coinbase, Kraken backup); with settings,
+    capped at bars_net_budget_sec of downloads a cycle and market_follow's cache after that or after a failed
+    download (bars_fallback.py)."""
     from oca_cip.marketdata import Provider, to_ohlcv
     provider = Provider()
 
     def load(product):
         return to_ohlcv(provider.market.candles(product, granularity='FIVE_MINUTE', hours=3))
-    return load
+    if settings is None:
+        return load
+    import pandas as pd
+    from oca_market import regime as market_regime
+    from . import bars_fallback
+    return bars_fallback.CycleBars(load, market_regime.folder(env, read=True), settings.bars_net_budget_sec,
+                                   time.time(), to_frame=lambda rows: to_ohlcv(pd.DataFrame(rows)), log=log.warning)
 
 
 def make_broker(mode: str, tpaths: TradePaths, settings: TradeSettings, clock, env=None, products=True):
@@ -196,7 +205,8 @@ def main(argv=None, broker=None, bars_loader=None, clock=None, env=None) -> int:
             broker = broker or make_broker(args.mode, tpaths, settings, clock, env)
             trader = Trader(args.mode, settings, tpaths, broker, args.plan_file or tpaths.plan_file(),
                             bars_loader=bars_loader if bars_loader is not None else
-                            (coinbase_bars_loader() if args.command in ('cycle', 'flatten', 'kill', 'manual') else None),
+                            (coinbase_bars_loader(settings, env) if args.command in ('cycle', 'flatten', 'kill', 'manual')
+                             else None),
                             clock=clock, kill=KillSwitch(tpaths.kill_file, env))
             if clock is None and bars_loader is None:     # a real run (not a test or replay): entry_gates regime
                 from oca_market import regime as market_regime

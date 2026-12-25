@@ -95,6 +95,10 @@ struct DataRoot {
 std::string MainRoot();                       // $OCA_DATA, else oca.env's root (oca_env.h)
 std::vector<DataRoot> DataRoots(const std::string &main_root);
 wxChoice *RootChoice(wxWindow *parent, const std::vector<DataRoot> &roots, const std::string &current);
+// A core added while the window is open shows up in its picker with no restart (owner 12/23/2026): every 30 s the roots
+// are read again; a new core is appended to *roots and the choice, a core's label follows its core.json. The selection
+// and the indexes already in *roots never change (a core whose folder went stays listed until the window closes).
+void KeepRootsFresh(wxWindow *owner, wxChoice *choice, std::vector<DataRoot> *roots, const std::string &main_root, int every_ms = 30000);
 
 // Small file helpers
 std::string ReadText(const std::string &path);           // "" when missing

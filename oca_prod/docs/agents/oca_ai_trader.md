@@ -76,9 +76,11 @@ Examples:
           "command": ["/path/to/other_ai_wrapper.sh", "{context_file}", "{decision_file}"]}
 ```
 
-The prompt is `prompts/trade_plan.md` (oca_prod `cpp/oca_cores/prompts/`, oca_public `python/oca_cores/prompts/`,
-the same text), followed by the context and decision file paths. With `claude_code`, the tools are limited to
-reading the day's agent folder and writing the one decision file (no Bash, no web).
+The prompt is `prompts/trade_plan.md` (`trade_plan_policy.md` for a policy core; oca_prod `cpp/oca_cores/prompts/`
+holds the owner's own policies, oca_public `python/oca_cores/prompts/` generic examples with the same output format),
+followed by the context and decision file paths. With `claude_code`, the tools are limited to reading the day's agent
+folder and writing the one decision file: no Bash and no web fetch; web search only with `"web_search": true` in the
+agent block (12/21, the owner's switch).
 
 ### Operating cost
 
@@ -94,8 +96,10 @@ it does not.
 `cores/<core>/agent/KILL` (any text; its first line is logged as the reason) stops the core's agent at once: no more
 agent runs and no new AI entries. Positions already held keep their stops and targets. Remove the file to resume.
 With `agent.enabled` false, an ai_trader core trades nothing new either: it never falls back to the CIP list. To stop
-the whole core (its trader too), take its manager lines out of `automate/oca_managers.list` (12/04: the production CIP
-manager keeps those running; they are no longer crontab lines) and stop them (`automate/oca_<x>_manager.sh --core NAME stop`).
+the whole core (its trader too), `automate/oca_core.sh remove NAME --apply` (dry run without `--apply`): its lines in
+the live managers list `$OCA_DATA/etc/oca_managers.list` become `#off` lines and the supervisor stops its managers
+within a minute, with no restart of anything else (12/23, [../NO_RESTART.md](../NO_RESTART.md)); `oca_core.sh add NAME
+--apply` brings it back.
 
 ## 3. The decision: `trade_plan/1`
 
@@ -153,9 +157,10 @@ The `live_*` keys in the same file are the live trader's limits. Never change th
 3. Set the agent block in `cores/<name>/core.json` (section 2) with `"own_trades": true`. Take `windows` from the
    peak hour profile (`screeners/cip/reports/cip_peak_hours.csv`, `cpp/oca_cip/peak.h`): start with the strongest
    window of the day.
-4. Add the core's CIP manager and virtual trader manager lines to `automate/oca_managers.list` (copy the
-   `claude_code_ai_trader` pair; 12/04: the production CIP manager ensures them once a minute, no crontab change). No
-   crontab line is needed: the core's CIP manager runs `market_follow` every 5 minutes,
+4. Start the core's CIP manager and virtual trader manager: `automate/oca_core.sh add <name> --apply` (dry run
+   without `--apply`; `--hold` adds TAM and FAM). It writes their lines in the live managers list
+   `$OCA_DATA/etc/oca_managers.list` and the supervisor starts them within a minute (12/23, no restart; the
+   repository's `automate/oca_managers.list` is only the template). No crontab line is needed: the core's CIP manager runs `market_follow` every 5 minutes,
    and `automate/oca_run.sh` then runs `oca_cores agent --core <name> --point trade_plan --due`, which plans every
    `every_min` inside `agent.windows`.
 5. Check it: `cpp/bin/oca_cores show <name>`, the core's `logs/oca_cip_manager.log`, its `logs/market_follow_*.log`
@@ -215,3 +220,26 @@ OSA's 11/25 additions (osa_prod 1ea5fa2 / da88a38), in oca_prod `cpp/oca_cores/a
 
 Tests: oca_prod `automate/tests/agent_feedback_test.py` (`--public` runs it on the Python twin), `agent_parity.py`
 (C++ against Python, the 11/25 cases included) and `agent_gemini_test.py`. The Gemini plug-in is oca_prod only.
+
+## 8. Shorts, event wakes and the research inputs (12/08 to 12/21)
+
+- **Early signals** (12/08): `inputs/early_signals.json` holds per perpetual coin the funding rate, its z score and
+  the open interest change, per followed coin the last hour's buy share and book depth ratio, BTC's 4 hour change and
+  the owner's token unlocks (`etc/oca_unlocks.json`).
+- **OSA event wakes** (12/08): a CIP manager with `"event_wake": true` runs the core's trade plan at once when OSA's
+  event bus (`OCA_OSA_BUS`) has new events (`inputs/osa_events.jsonl`, the last 24 hours); `"event_crypto_only":
+  true` in the agent block skips events that touch no crypto or macro item.
+- **AI shorts** (12/09): with `"ai_shorts": true` in the core's `trade_settings.json` (the owner's switch), a policy
+  core's plan may name shorts `{product, side "short", sell, stop, target, dollars, hold_hours}` or covers on the coins
+  with a Coinbase perpetual; `oca_winter` opens them on the core's virtual perps book (`virtual_winter`). A limit sell
+  works from the first plan of the unbroken run of plans naming the same coin at the same price, never from a bar
+  before that coin's last AI short closed (12/21).
+- **Research inputs** (12/21): `inputs/books_scoreboard.json` (every OCA book's net and every perps setup's closed
+  trades), `inputs/entry_levels_review.json` (whether the market reached the levels the core named today and
+  yesterday, and whether the target or the stop came first), `inputs/experiments.jsonl` (its research log: a plan's
+  `"experiments"`, up to 10 `{name, hypothesis, how, status, result}`, are appended to `agent/experiments.jsonl`) and
+  `inputs/my_learning.jsonl` (the core's own lines of the shared lessons, the newest 500: its lessons and its closed
+  trades with the reason it entered them).
+
+Tests: `agent_parity.py` (tp_research), `winter_parity.py` (ai_shorts, ai_shorts_run), `early_signals_test`.
+

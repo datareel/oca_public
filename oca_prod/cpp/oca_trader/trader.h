@@ -428,6 +428,7 @@ public:
     record_controls();
     human_commands(rows, prices);
     manage_exits(rows, prices);
+    news_exits_();
     std::vector<std::string> entered;
     std::string note;
     if(policy_mode) {           // a policy core: the newest plan replaces the earlier one, so a working buy of a coin
@@ -489,8 +490,13 @@ public:
       DayState s3 = ledger.state();
       GoalPlan gp;
       bool have_gp = goal_plan(s3, prices, gp);
+      std::string crash = btc_crash_();
       if(!controls["pause"].is_none()) note = "human: entries paused (" + controls["pause"].pystr() + ")";
-      else if(have_gp && !gp.stop.empty()) {
+      else if(!crash.empty()) {       // btc_crash_cancel act: no buy works into a BTC crash
+        DayState s4 = ledger.state();
+        for(Obj *o : s4.open_orders("", "entry")) cancel(*o, crash);
+        note = crash;
+      } else if(have_gp && !gp.stop.empty()) {
         if(gp.cancels_working()) {
           DayState s4 = ledger.state();
           for(Obj *o : s4.open_orders("", "entry")) cancel(*o, "AGBRF: " + gp.stop);
@@ -690,6 +696,74 @@ public:
     }
   }
 
+  // cancel the coin's working orders (with `reason`), then a market sell of what the trader holds (a flatten order):
+  // "sold N", "waiting" (a cancel still pending: the next cycle sells), "selling" or "nothing held"
+  std::string sell_at_market(const std::string &coin, const std::string &reason) {
+    DayState st = ledger.state();
+    std::vector<Obj> os;
+    for(Obj *o : st.open_orders(coin)) if((*o)["purpose"].text() != "flatten") os.push_back(*o);
+    for(auto &o : os) cancel(o, reason);
+    sync();
+    st = ledger.state();
+    for(Obj *o : st.open_orders(coin)) if((*o)["purpose"].text() != "flatten") return "waiting";
+    const Holding *h = nullptr;
+    for(auto &x : st.held()) if(x.first == coin) h = x.second;
+    if(!h) return "nothing held";
+    if(!st.open_orders(coin, "flatten").empty()) return "selling";
+    long long version = 1;
+    for(auto &op : st.orders) if(op.second.get("product")->text() == coin && op.second.get("purpose")->text() == "flatten") version++;
+    double q = h->qty();
+    place(flatten_intent(coin, q, day, version));
+    char b[64];
+    snprintf(b, sizeof(b), "sold %.8g", q);
+    return b;
+  }
+
+  // news_exit (the 12/23 simulator night): a held coin named by a bearish weight 3 hack / delisting / insolvency
+  // headline of breaking.json is sold at the market (act) or noted (record): one news_exit line per coin and headline;
+  // act tries again each cycle until the coin is sold
+  void news_exits_() {
+    if(settings.news_exit == "off") return;
+    std::set<std::string> held;
+    for(auto &h : ledger.state().held()) held.insert(h.first);
+    for(auto &pi : news_exits(news_file, held)) {
+      const std::string &p = pi.first;
+      const Obj &it = pi.second;
+      std::string iid = it.get("id") && !it.get("id")->is_none() ? it.get("id")->pystr() : "";
+      const Obj *last = nullptr;
+      for(auto &r : ledger.records)
+        if(r.get("event") && r.get("event")->pystr() == "news_exit" && r.get("product") && r.get("product")->pystr() == p &&
+           r.get("item") && r.get("item")->pystr() == iid) last = &r;
+      if(last) {
+        std::string res = last->get("result") ? last->get("result")->pystr() : "";
+        if(settings.news_exit == "record" || res.rfind("sold", 0) == 0 || res.rfind("selling", 0) == 0 || !ledger.state().holds(p)) continue;
+      }
+      std::string title = it.get("title") && !it.get("title")->is_none() ? it.get("title")->pystr() : "";
+      std::string source = it.get("source") && !it.get("source")->is_none() ? it.get("source")->pystr() : "";
+      std::string result = settings.news_exit == "record" ? "recorded" : sell_at_market(p, "breaking news: " + title);
+      ledger.append("news_exit", {{"product", Obj::str(p)}, {"item", Obj::str(iid)}, {"mode", Obj::str(settings.news_exit)},
+                                  {"title", Obj::str(title)}, {"source", Obj::str(source)}, {"result", Obj::str(result)}});
+      log("news exit " + p + " (" + result + "): " + title);
+    }
+  }
+
+  // btc_crash_cancel (the 12/23 simulator night): the reason when BTC is btc_crash_pct or more under its high of the
+  // last btc_crash_min minutes, else "". record: a btc_crash line at most once per btc_crash_min, the buys go on;
+  // act: the reason (the cycle cancels the working buys and places none)
+  std::string btc_crash_() {
+    if(settings.btc_crash_cancel == "off") return "";
+    std::string mdir = regime_file.empty() ? "" : fs::path(regime_file).parent_path().string();
+    double ch = early::btc_crash(mdir, now, settings.btc_crash_min);
+    if(!(ch == ch && ch <= -settings.btc_crash_pct / 100)) return "";
+    std::string why = "BTC " + early::pct(ch) + " from its " + std::to_string(settings.btc_crash_min) + " minute high: alts fall with it";
+    if(settings.btc_crash_cancel == "act") return why;
+    std::string since = Ledger::iso_et(now - settings.btc_crash_min * 60);
+    for(auto &r : ledger.records)
+      if(r.get("event") && r.get("event")->pystr() == "btc_crash" && r.get("time") && r.get("time")->pystr() > since) return "";
+    ledger.append("btc_crash", {{"mode", Obj::str("record")}, {"reason", Obj::str(why)}, {"btc_change", Obj::number(ch)}});
+    return "";
+  }
+
   std::string do_human(const Obj &d, const std::vector<std::pair<std::string, Obj>> &rows, const std::map<std::string, double> &prices) {
     std::string action = d.get("action")->text(), coin = d.get("coin") ? d.get("coin")->pystr() : "";
     DayState st = ledger.state();
@@ -706,25 +780,7 @@ public:
       cancel(copy, "human: cancel order");
       return "cancelled";
     }
-    if(action == "sell_now") {
-      std::vector<Obj> os;
-      for(Obj *o : st.open_orders(coin)) if((*o)["purpose"].text() != "flatten") os.push_back(*o);
-      for(auto &o : os) cancel(o, "human: sell now");
-      sync();
-      st = ledger.state();
-      for(Obj *o : st.open_orders(coin)) if((*o)["purpose"].text() != "flatten") return "waiting";
-      const Holding *h = nullptr;
-      for(auto &x : st.held()) if(x.first == coin) h = x.second;
-      if(!h) return "nothing held";
-      if(!st.open_orders(coin, "flatten").empty()) return "selling";
-      long long version = 1;
-      for(auto &op : st.orders) if(op.second.get("product")->text() == coin && op.second.get("purpose")->text() == "flatten") version++;
-      double q = h->qty();
-      place(flatten_intent(coin, q, day, version));
-      char b[64];
-      snprintf(b, sizeof(b), "sold %.8g", q);
-      return b;
-    }
+    if(action == "sell_now") return sell_at_market(coin, "human: sell now");
     // raise_stop
     Obj pf = human::f_of(d.get("price"));
     const Holding *h = nullptr;

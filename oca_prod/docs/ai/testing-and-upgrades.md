@@ -8,7 +8,7 @@ Every test points `OCA_DATA` at a scratch folder. None needs a key or the networ
 
     for t in oca_selftest trader_safety_test coinbase_broker_test oca_apis_test oca_db_test cdp_jwt_test \
              entry_gates_test early_signals_test similar_test settings_store_test model_settings_test \
-             trade_prints_test event_bus_test job_env_test supervise_test manager_alert_test; do
+             trade_prints_test event_bus_test job_env_test supervise_test manager_alert_test sim_findings_test; do
         OCA_DATA=$(mktemp -d) cpp/bin/$t >/dev/null && echo "ok   $t" || echo "FAIL $t"
     done
 
@@ -43,5 +43,5 @@ folder, run sections 1 to 3, then install with `automate/oca_build.sh` (the pers
     git pull                                       # the person's branch or tag
     automate/oca_build.sh --dry-run                # what would change
     automate/oca_build.sh                          # rename the changed programs in
-    automate/oca_restart_managers.sh               # dry run; --apply once the person approves
+    tail logs/oca_cip_manager.log                  # each manager logs "starting again into the new build" (no restart)
     cpp/bin/oca_ops check

@@ -444,7 +444,8 @@ While OCA runs from `cpp/bin` (managers, windows), build elsewhere and replace p
     automate/oca_build.sh --dry-run                  # or: builds in cpp/build-stage, lists what would change
     automate/oca_build.sh                            # renames each changed program into cpp/bin (atomic)
 
-Running managers keep the old program until they restart (`automate/oca_restart_managers.sh`, dry run first).
+A running manager starts itself again into its new program at its first quiet moment (no job running), and every
+job runs the new programs from its next run: no restart ([../NO_RESTART.md](../NO_RESTART.md)).
 
 ## 3. The windows
 
@@ -521,6 +522,10 @@ production core is the main root.
     cpp/bin/oca_cores init test1 --base public        # a dev core from the production one, virtual only
     automate/oca_run.sh --core test1 cip
     cpp/bin/oca_cores scoreboard                      # cores compared on the same market data
+    automate/oca_core.sh list                         # the cores and their managers
+    automate/oca_core.sh add test1                    # dry run: the managers it would start (--apply to do it)
+
+A core is added, changed or taken out with no restart ([../NO_RESTART.md](../NO_RESTART.md)).
 
 Adding, promoting and removing cores are trading decisions: the person's (AGENTS.md rule 5).
 
@@ -528,7 +533,9 @@ Adding, promoting and removing cores are trading decisions: the person's (AGENTS
 
 The managers run the jobs on their schedules: `oca_cip_manager` (CIP every 15 minutes, the daily jobs),
 `oca_trader_manager`, `oca_hold_manager --model tam|fam`, `oca_news_manager`. Cron only runs their `ensure` lines;
-the production CIP manager keeps the others in `automate/oca_managers.list` running.
+the production CIP manager keeps the others in the live managers list `$OCA_DATA/etc/oca_managers.list` running
+(`automate/oca_managers.list` is its template). A manager follows a new build of itself at its first quiet moment.
+The CIP manager writes the daily P/L report at 23:59 (`$OCA_DATA/var/oca_pl_report/latest.md`).
 
     automate/oca_cip_manager.sh status
     automate/oca_cip_manager.sh ensure      # what the cron line runs every minute
@@ -679,7 +686,7 @@ only with transfers off; storing it sends no order ([../LIVE_TRADING.md](../LIVE
 ## 3. Unattended: the process managers and their jobs
 
 They run with no terminal, so the person picks an unlock method that needs none and sets it (a path or `1`, never a
-key) in the environment the managers start from; then the managers are restarted.
+key) in `$OCA_DATA/etc/oca.env`; the next job uses it, with no restart ([../NO_RESTART.md](../NO_RESTART.md)).
 
 | Choice | Steps | Secret on the node's disk |
 |---|---|---|
@@ -752,12 +759,17 @@ The prompts are files: oca_public ships generic examples; write your own trading
 | `kill_if_net_negative_days` | the nightly scoreboard stops the agent after N days where net < AI cost |
 | `cores/<core>/agent/KILL` | any file there stops the agent at once (`touch` it; remove to resume, the person's call) |
 | `trade_settings.json` | the hard trade limits every core shares; the agent cannot change them |
+| `web_search` (agent block) | `true` lets a `claude_code` run use web search (off by default; the owner's switch) |
+| `event_crypto_only` (agent block) | an OSA event wake runs the model only for events that touch crypto or macro items |
 
 ## 4. Watch it
 
     cpp/bin/oca_cores scoreboard            # every core, after its AI cost
     cpp/bin/oca_trader status --mode virtual --core ai_test
-    ls -t $OCA_DATA/cores/ai_test/agent/    # the runs: prompt context, decision, cost
+    ls -t $OCA_DATA/cores/ai_test/agent/    # the runs: prompt context, decision, cost; experiments.jsonl (its research log)
+
+The inputs each run reads (report card, shared lessons, early signals, OSA events, research inputs) are listed in
+[../agents/oca_ai_trader.md](../agents/oca_ai_trader.md) sections 7 and 8.
 
 
 <!-- file: docs/ai/testing-and-upgrades.md -->
@@ -772,7 +784,7 @@ Every test points `OCA_DATA` at a scratch folder. None needs a key or the networ
 
     for t in oca_selftest trader_safety_test coinbase_broker_test oca_apis_test oca_db_test cdp_jwt_test \
              entry_gates_test early_signals_test similar_test settings_store_test model_settings_test \
-             trade_prints_test event_bus_test job_env_test supervise_test manager_alert_test; do
+             trade_prints_test event_bus_test job_env_test supervise_test manager_alert_test sim_findings_test; do
         OCA_DATA=$(mktemp -d) cpp/bin/$t >/dev/null && echo "ok   $t" || echo "FAIL $t"
     done
 
@@ -807,7 +819,7 @@ folder, run sections 1 to 3, then install with `automate/oca_build.sh` (the pers
     git pull                                       # the person's branch or tag
     automate/oca_build.sh --dry-run                # what would change
     automate/oca_build.sh                          # rename the changed programs in
-    automate/oca_restart_managers.sh               # dry run; --apply once the person approves
+    tail logs/oca_cip_manager.log                  # each manager logs "starting again into the new build" (no restart)
     cpp/bin/oca_ops check
 
 
@@ -833,6 +845,8 @@ Rules: [AGENTS.md](../../AGENTS.md) section 1. Start read-only; propose a fix, l
 | a keyed source "not configured" | its key is not in the job's environment | `drsecrets.sh check <group>`; the job's `OCA_KEYS_GROUPS` |
 | `ERROR - oca_keys` | no secrets database, or it is locked | `drsecrets.sh status` |
 | an empty CIP list | quiet market, or no fresh candles | the cip log; `oca_fetch candles ... --days 1` |
+| a core's managers do not start | not in the live list, or `etc/oca_supervise.off` exists | `automate/oca_core.sh list`; the production CIP manager's log |
+| a manager still runs the old build | a job was running, or `"reload_on_update": false` in its config | its log: "starting again into the new build" |
 | the AI core does nothing | outside `windows`, cost cap reached, `agent/KILL` present, CLI not logged in | `ls cores/<core>/agent/`; the agent log |
 | a window will not start | built without wxWidgets, or no display | `automate/oca_launcher.sh --check` |
 | build: a missing header | a -devel package | [building.md](building.md) section 1 |

@@ -46,6 +46,7 @@ NOT FINANCIAL ADVICE: for data analysis only; see NOTICE.
 
 #include <cmath>
 #include <fstream>
+#include <set>
 #include <sstream>
 #include <string>
 
@@ -162,6 +163,33 @@ inline bool breaking_news(const std::string &path, const std::string &product, N
     return true;
   }
   return false;
+}
+
+// news_exit (the 12/23 simulator night: a DOGE hack ALERT came at 23:02, the stop gapped 3.2% under at 23:10): the
+// breaking.json items (the strong headlines of the last 2 hours, oca_news) that make a held coin a sell: bearish,
+// weight 3, a hack / delisting / insolvency tag, naming a coin in `held`. (product, item), oldest first.
+inline std::vector<std::pair<std::string, py::Obj>> news_exits(const std::string &path, const std::set<std::string> &held) {
+  std::vector<std::pair<std::string, py::Obj>> out;
+  if(path.empty() || held.empty()) return out;
+  std::ifstream in(path, std::ios::binary);
+  if(!in) return out;
+  std::stringstream ss;
+  ss << in.rdbuf();
+  py::Obj doc;
+  try { doc = py::loads(ss.str()); } catch(...) { return out; }
+  const py::Obj *items = doc.kind == py::Obj::DICT ? doc.get("items") : nullptr;
+  if(!items || items->kind != py::Obj::LIST) return out;
+  for(auto &it : items->list) {
+    if(it.kind != py::Obj::DICT || !it.get("tone") || it.get("tone")->pystr() != "bearish") continue;
+    const py::Obj *w = it.get("weight"), *tg = it.get("tags"), *pr = it.get("products");
+    if(!w || !(w->kind == py::Obj::INT || w->kind == py::Obj::FLOAT) || w->num() < 3) continue;
+    if(!tg || tg->kind != py::Obj::LIST || !pr || pr->kind != py::Obj::LIST) continue;
+    bool tagged = false;
+    for(auto &t : tg->list) if(t.kind == py::Obj::STR && (t.s == "hack" || t.s == "delisting" || t.s == "insolvency")) tagged = true;
+    if(!tagged) continue;
+    for(auto &p : pr->list) if(p.kind == py::Obj::STR && held.count(p.s)) out.push_back({p.s, it});
+  }
+  return out;
 }
 
 // the regime file's state ("" when missing or unreadable): picks the settings overlay (trade_settings_<state>.json)

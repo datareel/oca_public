@@ -28,6 +28,8 @@
 #       patterns   the pattern study (weekly)
 #       check      the process check (oca_ops), then the settings history feed
 #       db_import  oca_prod's daily database import (a no-op here)
+#       pl_report  the daily P/L report by core and book (automate/oca_pl_report.py: the data root and its cores/,
+#                  var/oca_pl_report/<day>.md; oca_prod mails and pushes it at 23:59, DEV only writes it; 12/21/2026)
 #       site_export  the ocacore.com site export (python3 -m oca_cores.site_export: $OCA_DATA/ocacore/oca_cores.json,
 #                  oca_prod's oca_cores site twin); DEV writes only its own data root and never uploads it
 #
@@ -206,7 +208,11 @@ print(datetime.datetime.strptime(m["Generated"],"%Y-%m-%d %H:%M:%S").strftime("%
     scoreboard)
         run "${PY}" -m oca_cores.scoreboard; RC=$? ;;      # the core scoreboard (oca_prod runs it nightly and alerts)
     site_export)
-        run "${PY}" -m oca_cores.site_export; RC=$? ;;     # the main root; never uploaded from DEV
+        run "${PY}" -m oca_cores.site_export; RC=$? ;;
+    pl_report)
+        # the daily P/L report by core and book (12/21/2026, the owner: profitability first; oca_prod's pl_report twin):
+        # the data root's books and its cores' books, written only (DEV has no alert sender)
+        run "${PY}" "${HERE}/oca_pl_report.py" "$@"; RC=$? ;;     # the main root; never uploaded from DEV
     breaking)
         # every 5 min (owner 11/23): fetch, then var/oca_news/breaking.json (oca_prod sends the alerts)
         run "${PY}" -m oca_news fetch; RC=$?

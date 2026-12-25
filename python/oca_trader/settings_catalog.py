@@ -25,7 +25,7 @@ HEADING = re.compile(r'^    # (.+)$')
 MORE = re.compile(r'^\s{20,}# ?(.*)$')
 CHOICES = {'downtrend_gate': ('record', 'block', 'off'), 'regime_gate': ('record', 'block', 'off'), 'similar_gate': ('record', 'block', 'off'), 'news_gate': ('record', 'block', 'off'),
            'chase_gate': ('record', 'block', 'off'), 'flow_gate': ('record', 'block', 'off'), 'btc_gate': ('record', 'block', 'off'),
-           'unlock_gate': ('record', 'block', 'off'), 'goal_period': ('daily', 'weekly', 'monthly', 'yearly'),
+           'unlock_gate': ('record', 'block', 'off'), 'btc_crash_cancel': ('act', 'record', 'off'), 'news_exit': ('act', 'record', 'off'), 'goal_period': ('daily', 'weekly', 'monthly', 'yearly'),
            'live_goal_period': ('daily', 'weekly', 'monthly', 'yearly'), 'live_quote': ('USD', 'USDC')}
 # help for the fields without a comment in settings.py
 HELP = {
@@ -38,6 +38,8 @@ HELP = {
     'no_long_start': 'btc_gate: no new longs from this ET time (HH:MM; empty = none)',
     'no_long_end': 'btc_gate: ... to this ET time',
     'unlock_days_before': 'unlock_gate: days before a token unlock with no new long',
+    'btc_crash_pct': 'btc_crash_cancel: BTC this % under its high of the last btc_crash_min minutes',
+    'btc_crash_min': 'btc_crash_cancel: minutes of closed 5 minute BTC bars read (15 or more)',
     'max_open_positions': 'coins held or being bought at the same time',
     'min_day_trade_score': 'the CIP Day_Trade_Score a coin needs to be traded',
     'max_volume_rank': 'trade only the top N coins by 24 h dollar volume',

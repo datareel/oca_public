@@ -262,9 +262,11 @@ static AiPlan load_ai_plan(const std::string &data, int64_t now) {
   std::ifstream in(data + "/agent/" + clock::day_string(clock::oca_day(now)) + "/decisions.jsonl");
   std::string line;
   json last;
+  std::vector<json> plans;              // every applied plan of the day, oldest first (12/21: an order's working time)
   while(std::getline(in, line)) {
     json j = json::parse(line, nullptr, false);
-    if(j.is_object() && j.value("point", "") == "trade_plan" && j.value("status", "") == "applied") last = j;
+    if(j.is_object() && j.value("point", "") == "trade_plan" && j.value("status", "") == "applied" &&
+       et_text_utc(j.value("time", "")) <= now) { last = j; plans.push_back(j); }   // <= now: a replay sees only the plans so far
   }
   if(!last.is_object()) return a;
   a.plan_time = last.value("time", "");
@@ -275,7 +277,24 @@ static AiPlan load_ai_plan(const std::string &data, int64_t now) {
       if(e.value("cover", false)) { a.covers.insert(e["product"].get<std::string>()); continue; }
       bool ok = true;
       for(const char *k : {"sell", "stop", "target"}) if(!e.contains(k) || !e[k].is_number() || !(e[k].get<double>() > 0)) ok = false;
-      if(ok && e["target"].get<double>() < e["sell"].get<double>() && e["sell"].get<double>() < e["stop"].get<double>()) a.shorts.push_back(e);
+      if(!(ok && e["target"].get<double>() < e["sell"].get<double>() && e["sell"].get<double>() < e["stop"].get<double>())) continue;
+      // 12/21 fix: the order works from the first plan of the unbroken run of plans that name the same coin at the same
+      // sell price (before, only a bar starting after the NEWEST plan counted, so with a plan every 5 minutes a limit
+      // sell almost never filled: 284 plans with entries 12/10-12/15, one fill); a new price starts a new order
+      std::string prod = e["product"].get<std::string>();
+      double sell = e["sell"].get<double>();
+      std::string since = a.plan_time;
+      for(size_t i = plans.size() - 1; i-- > 0;) {
+        bool same = false;
+        if(plans[i].contains("entries") && plans[i]["entries"].is_array())
+          for(auto &x : plans[i]["entries"])
+            if(x.is_object() && x.value("side", "") == "short" && x.value("product", "") == prod && !x.value("cover", false) && x.contains("sell") &&
+               x["sell"].is_number() && std::fabs(x["sell"].get<double>() - sell) <= 1e-9 * std::max(1.0, std::fabs(sell))) same = true;
+        if(!same) break;
+        since = plans[i].value("time", since);
+      }
+      e["since_t"] = et_text_utc(since);
+      a.shorts.push_back(e);
     }
   return a;
 }
@@ -316,6 +335,10 @@ static std::string cycle(const Settings &s, Book &book, const std::string &candl
   if(ai.on && (!book.acct.contains("ai_done") || !book.acct["ai_done"].is_object())) book.acct["ai_done"] = json::object();
   json &pos = book.acct["positions"];
   json &last_eval = book.acct["last_eval"];
+  // 12/21 ai_closed_at (each coin's last AI short close) in a copy until the save: writing its first key into book.acct
+  // here would move pos and last_eval (12/24 fix: the exits wrote it while holding them; the file is the same as before)
+  json closed_at = book.acct.contains("ai_closed_at") ? book.acct.at("ai_closed_at") : json::object();
+  bool closed_at_changed = false;
   int closed = 0, opened = 0;
   double fee = s.fee_pct / 100, slip = s.slippage_pct / 100;
   // exits first: the stop on the closed 5 minute bars since the entry, else the time limit at the last price
@@ -366,8 +389,10 @@ static std::string cycle(const Settings &s, Book &book, const std::string &candl
     book.acct["fees"] = book.acct["fees"].get<double>() + f;
     book.acct["trades"] = book.acct["trades"].get<int>() + 1;
     if(net > 0) book.acct["wins"] = book.acct["wins"].get<int>() + 1;
+    if(p.value("setup", "") == "ai_short") { closed_at[product] = now; closed_at_changed = true; }   // 12/21: a reopen needs a later bar
     book.log(now, "closed", {{"product", product}, {"setup", p["setup"]}, {"side", p["side"]}, {"how", how}, {"entry", entry},
-                             {"price", exit}, {"qty", qty}, {"gross", gross}, {"fee", f}, {"net", net}});
+                             {"price", exit}, {"qty", qty}, {"gross", gross}, {"fee", f}, {"net", net},
+                             {"opened", p.value("opened", std::string())}, {"reason", p.value("reason", std::string())}});   // 12/21: the AI's learning DB
     pos.erase(k);
     closed++;
   }
@@ -464,7 +489,10 @@ static std::string cycle(const Settings &s, Book &book, const std::string &candl
       double px = NAN;
       int64_t fill_t = 0;
       for(auto &b : load_bars(candles + "/FIVE_MINUTE", product, now, 1)) {
-        if(b.t < ai.plan_t || b.t + 300 > now || b.h < sell) continue;
+        int64_t since_t = e.value("since_t", ai.plan_t);
+        if(closed_at.is_object() && closed_at.contains(product))   // never a bar from before the last close
+          since_t = std::max(since_t, closed_at[product].get<int64_t>());
+        if(b.t < since_t || b.t + 300 > now || b.h < sell) continue;
         px = b.o >= sell ? b.o * (1 - slip) : sell;      // a gap over the sell price fills at the open (less slippage)
         fill_t = b.t + 300;
         break;
@@ -491,8 +519,10 @@ static std::string cycle(const Settings &s, Book &book, const std::string &candl
       ai_opened++;
     }
   }
+  size_t n_open = pos.size();
+  if(closed_at_changed) book.acct["ai_closed_at"] = closed_at;    // pos and last_eval are not used after this
   book.save();
-  out << "winter: " << opened << " opened" << (ai_opened ? " (" + std::to_string(ai_opened) + " AI shorts)" : std::string()) << ", " << closed << " closed, " << pos.size() << " open; realized "
+  out << "winter: " << opened << " opened" << (ai_opened ? " (" + std::to_string(ai_opened) + " AI shorts)" : std::string()) << ", " << closed << " closed, " << n_open << " open; realized "
       << std::fixed << std::setprecision(2) << book.acct["realized"].get<double>() << " over " << book.acct["trades"].get<int>()
       << " trades (" << book.acct["wins"].get<int>() << " won)";
   return out.str();

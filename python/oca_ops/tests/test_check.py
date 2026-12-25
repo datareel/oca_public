@@ -54,6 +54,30 @@ class StampsTest(unittest.TestCase):
             self.assertEqual(by['logs']['level'], 'PASS')
 
 
+class OldLogLinesTest(unittest.TestCase):
+    def test_old_lines_of_a_fresh_log_do_not_count(self):
+        # 12/11/2026: a manager log appended every minute kept an 11/23 ALERT line as the "first" error for weeks
+        with tempfile.TemporaryDirectory() as d:
+            env = {'OCA_DATA': d}
+            now = time.time()
+            old = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now - 86400 * 18))
+            new = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(now - 60))
+            os.makedirs(os.path.join(d, 'logs'))
+            path = os.path.join(d, 'logs', 'oca_news_manager.log')
+            open(path, 'w').write('%s,999 ERROR   ALERT sent: check failed 3 times in a row\n%s,001 INFO    ok\n' % (old, new))
+            by = {c['area']: c for c in check.check(env, now, jobs={})['checks']}
+            self.assertEqual(by['logs']['level'], 'PASS')
+            # a run that started over an hour ago in a day log does not count either; a new run's error does
+            day = os.path.join(d, 'logs', 'news_20261211.log')
+            open(day, 'w').write('news start %s EST\nx ERROR y\nnews end rc=0\n' % old)
+            by = {c['area']: c for c in check.check(env, now, jobs={})['checks']}
+            self.assertEqual(by['logs']['level'], 'PASS')
+            open(day, 'a').write('news start %s EST\nx ERROR new\n' % new)
+            by = {c['area']: c for c in check.check(env, now, jobs={})['checks']}
+            self.assertEqual(by['logs']['level'], 'WARN')
+            self.assertIn('x ERROR new', by['logs']['text'])
+
+
 class ManagerLinesTest(unittest.TestCase):
     def test_manager_lines(self):
         with tempfile.TemporaryDirectory() as d:

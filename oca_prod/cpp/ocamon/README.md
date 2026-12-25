@@ -31,7 +31,8 @@ change records are oca_public's, word for word.
 | settings_store.h | load, check, save (note, stale check, backup, change record) and restore of every settings file; text <-> value |
 | settings_store_test.cpp | the store without a window: check / save / restore / files (automate/tests/settings_store_parity.py) |
 | trader_actions.h | the trading changes the view windows make (right click a coin / order / account card): block, size factor, cancel buys or one buy, sell now, raise the stop, pause / resume entries, trade by hand; human/controls.json and human/commands for the trader, each confirmed and recorded in db/monitor/human_actions.jsonl |
-| view_common.cpp | the shared colours, formats, drawing, dialogs, icon, Help menu (legal notices, about) and data roots |
+| roots_fresh_test.cpp | a core added while a window is open appears in its core picker (KeepRootsFresh, 12/23/2026); run it in the headless mutter session |
+| view_common.cpp | the shared colours, formats, drawing, dialogs, icon, Help menu (legal notices, about) and data roots; KeepRootsFresh: the core pickers follow new cores every 30 s (12/23/2026) |
 | view_common.h | their declarations |
 
 ## Directories

@@ -111,7 +111,8 @@ DEFAULTS = {'enabled': False, 'own_trades': False, 'live_ok': False, 'backend': 
             'model': '', 'timeout_sec': 300, 'windows': [], 'every_min': 10, 'max_cost_usd_per_day': None,
             'kill_if_net_negative_days': None, 'price_usd_per_mtok': None, 'command': [], 'reply': 'file',
             'key_env': 'ANTHROPIC_API_KEY', 'key_file': KEY_FILE,
-            'event_crypto_only': False}   # 12/08: an OSA bus wake runs the model only when an event touches crypto
+            'event_crypto_only': False,   # 12/08: an OSA bus wake runs the model only when an event touches crypto
+            'web_search': False}          # 12/21 (owner: "out of the box thinking"): the claude_code run may use WebSearch
 PLACEHOLDERS = ('{prompt}', '{context_file}', '{decision_file}', '{folder}')
 
 
@@ -126,6 +127,7 @@ def agent_config(m: dict) -> dict:
     cfg['enabled'] = cfg.get('enabled') is True
     cfg['own_trades'] = cfg.get('own_trades') is True
     cfg['event_crypto_only'] = cfg.get('event_crypto_only') is True
+    cfg['web_search'] = cfg.get('web_search') is True
     return cfg
 
 
@@ -322,8 +324,12 @@ def claude_argv(cfg, prompt, folder_abs, context_name, decision_name, claude=Non
             % (prompt, folder_abs, context_name, folder_abs, decision_name),
             '--output-format', 'json', '--strict-mcp-config',
             '--allowedTools', 'Read(/%s/**)' % folder_abs, 'Edit(/%s/%s)' % (folder_abs, decision_name),
-            'Write(/%s/%s)' % (folder_abs, decision_name),
-            '--disallowedTools', 'Bash', 'WebFetch', 'WebSearch', 'NotebookEdit']
+            'Write(/%s/%s)' % (folder_abs, decision_name)]
+    if cfg.get('web_search') is True:           # 12/21: the owner's switch (core.json agent.web_search)
+        argv.append('WebSearch')
+    argv += ['--disallowedTools', 'Bash', 'WebFetch', 'NotebookEdit']
+    if cfg.get('web_search') is not True:
+        argv.append('WebSearch')
     if cfg.get('model'):
         argv += ['--model', cfg['model']]
     return argv
@@ -461,6 +467,188 @@ def _tail_lines(path, n) -> str:
     return ''.join(x + '\n' for x in lines[-n:])
 
 
+def own_learning(main, core: str, n: int) -> str:
+    """12/21: the core's own learning database: its own lines of the shared learning file, the newest n."""
+    want = '"core":"%s"' % core
+    keep = [x for x in _read(lessons_path(main)).split('\n') if want in x]
+    return ''.join(x + '\n' for x in keep[-n:]) if n else ''
+
+
+def books_scoreboard(main) -> str:
+    """12/21 (owner: "Really need the AI trader to do some out of the box thinking"): what every OCA book has earned
+    (var/oca_scoreboard/books.json, the nightly scoreboard) and every core's winter book per setup (closed trades)."""
+    out = {}
+    try:
+        out['books'] = json.loads(_read(os.path.join(main, 'var', 'oca_scoreboard', 'books.json')))
+    except ValueError:
+        pass
+    w = {}
+    roots = [('public', main)]
+    cdir = os.path.join(main, 'cores')
+    if os.path.isdir(cdir):
+        try:
+            for e in os.scandir(cdir):
+                if e.is_dir():
+                    roots.append((e.name, e.path))
+        except OSError:
+            pass
+    for name, r in roots:
+        d = os.path.join(r, 'trading', 'coinbase', 'virtual_winter')
+        if not os.path.isdir(d):
+            continue
+        files = sorted(os.path.join(d, n) for n in os.listdir(d) if len(n) == 16 and n[10:] == '.jsonl')
+        setups = {}
+        for f in files:
+            for line in _read(f).split('\n'):
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(e, dict) or e.get('event', '') != 'closed' or \
+                        not isinstance(e.get('net'), (int, float)) or isinstance(e.get('net'), bool):
+                    continue
+                k = e['setup'] if isinstance(e.get('setup'), str) else '?'
+                x = setups.setdefault(k, {'trades': 0, 'won': 0, 'net': 0.0, 'first': f[-16:-6]})
+                net = float(e['net'])
+                x['trades'] += 1
+                if net > 0:
+                    x['won'] += 1
+                x['net'] = _round2(x['net'] + net)
+        if setups:
+            w[name] = setups
+    out['winter_by_setup'] = w
+    out['note'] = ('books: each core\'s books since it started, marked to market, net of fees (virtual = CIP day trader, '
+                   'virtual_futures = shorts, virtual_tam / virtual_fam = hold traders); winter_by_setup: each core\'s '
+                   'perps book per setup (trend_short, flush_long, funding_short, ai_short), closed trades net of fees')
+    return _dump1(out)
+
+
+def _et_text_to_utc_text(at: str) -> str:
+    """A plan time (US Eastern "YYYY-MM-DDTHH:MM:SS") as UTC "YYYY-MM-DDTHH:MM:SSZ" (the C++ twin's offset search:
+    +4 h then +5 h, the first that reads back as the same Eastern clock time); '' when unreadable."""
+    m = re.match(r'^(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)', at or '')
+    if not m:
+        return ''
+    y, mo, d, h, mi, se = (int(x) for x in m.groups())
+    try:
+        local = calendar.timegm((y, mo, d, h, mi, se))
+    except (ValueError, OverflowError):
+        return ''
+    utc = local
+    for off in (4, 5):
+        t = local + off * 3600
+        et = datetime.datetime.fromtimestamp(t, ZoneInfo('America/New_York'))
+        if et.hour * 60 + et.minute == h * 60 + mi:
+            utc = t
+            break
+    return datetime.datetime.fromtimestamp(utc, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def entry_levels_review(root, main, day: str) -> str:
+    """12/21: what the levels of the core's own entries did after it named them (today's and yesterday's plans, the
+    newest 40 distinct product/side/level): reached or not, the first of target and stop after the touch, and the
+    price now, from the 5 minute candles (var/oca_market/candles/FIVE_MINUTE/<UTC day>/<product>.jsonl)."""
+    try:
+        d0 = datetime.date.fromisoformat(day[:10])
+    except ValueError:
+        d0 = datetime.date(1970, 1, 1)
+    lv, order = {}, []
+    for dd in (d0 - datetime.timedelta(days=1), d0):
+        for line in _read(os.path.join(folder(root, dd.isoformat()), 'decisions.jsonl')).split('\n'):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(r, dict) or r.get('point', '') != 'trade_plan' or not isinstance(r.get('entries'), list):
+                continue
+            for e in r['entries']:
+                if not isinstance(e, dict) or not isinstance(e.get('product'), str):
+                    continue
+                side = e['side'] if isinstance(e.get('side'), str) else 'long'
+                lk = 'sell' if side == 'short' else 'buy'
+                if not all(isinstance(e.get(k), (int, float)) and not isinstance(e.get(k), bool) for k in (lk, 'stop', 'target')):
+                    continue
+                level = float(e[lk])
+                key = '%s|%s|%s' % (e['product'], side, '%.8g' % level)
+                if key not in lv:
+                    lv[key] = {'product': e['product'], 'side': side, 'level': level, 'stop': float(e['stop']),
+                               'target': float(e['target']), 'at': r['time'] if isinstance(r.get('time'), str) else '',
+                               'named': 1}
+                    order.append(key)
+                else:
+                    lv[key]['named'] += 1
+    order = order[-40:]
+    bars = {}
+
+    def bars_of(prod):
+        if prod in bars:
+            return bars[prod]
+        v = []
+        for dd in (d0 - datetime.timedelta(days=1), d0, d0 + datetime.timedelta(days=1)):
+            p = os.path.join(main, 'var', 'oca_market', 'candles', 'FIVE_MINUTE', dd.isoformat(), prod + '.jsonl')
+            for line in _read(p).split('\n'):
+                try:
+                    b = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(b, dict) and isinstance(b.get('start'), str):
+                    v.append(b)
+        v.sort(key=lambda b: b['start'])
+        bars[prod] = v
+        return v
+
+    def num(b, k, dflt):
+        x = b.get(k, dflt)
+        return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else dflt
+
+    out = []
+    for k in order:
+        l = lv[k]
+        from_utc = _et_text_to_utc_text(l['at'])
+        sh = l['side'] == 'short'
+        touched, first = '', ''
+        best, last = (-1e300 if sh else 1e300), 0.0
+        for b in bars_of(l['product']):
+            if b['start'] < from_utc:
+                continue
+            hi, lo = num(b, 'high', 0.0), num(b, 'low', 0.0)
+            last = num(b, 'close', last)
+            if not touched:
+                best = max(best, hi) if sh else min(best, lo)
+                if (hi >= l['level']) if sh else (lo <= l['level']):
+                    touched = b['start']
+                else:
+                    continue
+            if not first:
+                stop_hit = hi >= l['stop'] if sh else lo <= l['stop']
+                tgt_hit = lo <= l['target'] if sh else hi >= l['target']
+                if stop_hit and b['start'] != touched:
+                    first = 'stop'
+                elif stop_hit:
+                    first = 'stop (same bar as the touch)'
+                elif tgt_hit:
+                    first = 'target'
+        x = {'product': l['product'], 'side': l['side'], 'level': l['level'], 'stop': l['stop'], 'target': l['target'],
+             'first_named': l['at'], 'plans_naming_it': l['named']}
+        if not touched:
+            x['reached'] = False
+            if -1e299 < best < 1e299 and l['level'] > 0:
+                x['closest_pct_away'] = _round(abs(best - l['level']) / l['level'] * 10000) / 100
+        else:
+            x['reached'] = True
+            x['touched_utc'] = touched
+            x['then'] = first or 'neither yet'
+        if last > 0:
+            x['price_now'] = last
+        out.append(x)
+    return _dump1(out)
+
+
+def experiments_path(root) -> str:
+    """12/21: the core's own research log (agent/experiments.jsonl, appended from each plan's "experiments")."""
+    return os.path.join(root, 'agent', 'experiments.jsonl')
+
+
 def copy_inputs(root, main, day: str, fold) -> list:
     """The judgment inputs into agent/<day>/inputs/ (what we can see happening): the market regime, the breaking
     news, the peak-hour profile, the learning records, today's similar setups and conditions, today's trade prints,
@@ -499,6 +687,9 @@ def copy_inputs(root, main, day: str, fold) -> list:
     put('cone.json', raw(os.path.join(main, 'var', 'oca_cone', 'forecast_model.json')))
     put('patterns.json', raw(os.path.join(main, 'var', 'oca_patterns', 'study.json')))
     put('osa_events.jsonl', osa_bus_jsonl(time.time() - 86400.0, 200))   # the OSA event bus, last 24 hours (12/08)
+    put('books_scoreboard.json', books_scoreboard(main))                 # 12/21: what every book earned
+    put('entry_levels_review.json', entry_levels_review(root, main, day))   # 12/21: what its own levels did
+    put('experiments.jsonl', _tail_lines(experiments_path(root), 80))    # 12/21: its research log
     put('early_signals.json', early_signals_json(main))                  # order flow, funding, OI, BTC 4h, unlocks (12/08)
     return out
 
@@ -857,6 +1048,9 @@ def copy_feedback_inputs(root, main, day: str, fold, ctx: dict) -> None:
     os.makedirs(d, exist_ok=True)
     for name, text in (('feedback.json', feedback_json(root, day, policy_on(root))),     # a policy core: today too
                        ('agent_lessons.jsonl', _tail_lines(lessons_path(main), 60)),
+                       # 12/21 (owner: "In OSA I suggested a learning database for the AI cores"): every line of the
+                       # shared learning file that is this core's own, the newest 500
+                       ('my_learning.jsonl', own_learning(main, 'public' if root == main else os.path.basename(root), 500)),
                        ('news_by_product.json', news_by_product(main, day, context_products(ctx)))):
         with open(os.path.join(d, name), 'w', encoding='utf-8', newline='') as f:
             f.write(text)
@@ -1247,9 +1441,16 @@ def record_short_outcomes(root, main, core: str, time_text: str) -> int:
                                                                       _g(j.get('price', 0.0)), net, j.get('how', 'exit'))
         os.makedirs(os.path.dirname(lessons_path(main)), exist_ok=True)
         with open(lessons_path(main), 'a', encoding='utf-8', newline='') as f:
-            f.write(_compact({'time': time_text, 'core': core, 'point': 'outcome', 'kind': 'outcome',
-                              'product': j.get('product', ''), 'day': str(j.get('time', ''))[:10], 'side': 'short',
-                              'result': res, 'net': _round2(net), 'text': text}) + '\n')
+            rec = {'time': time_text, 'core': core, 'point': 'outcome', 'kind': 'outcome',
+                   'product': j.get('product', ''), 'day': str(j.get('time', ''))[:10], 'side': 'short',
+                   'result': res, 'net': _round2(net), 'text': text}
+            # 12/21: the entry's own reason (its experiment) and times, so the core's learning DB ties each result to it
+            if isinstance(j.get('reason'), str) and j['reason']:
+                rec['entry_reason'] = j['reason'][:400]
+            if isinstance(j.get('opened'), str):
+                rec['opened'] = j['opened']
+            rec['closed'] = j['time'] if isinstance(j.get('time'), str) else ''
+            f.write(_compact(rec) + '\n')
         seen[key] = time_text
         n += 1
     if n:
@@ -1932,6 +2133,24 @@ def run(name=None, now=None, env=None, claude_runner=None, at=None, point=None, 
             if pc:
                 rec['policy'] = pc
             rec['notes'] += pn
+        # 12/21: the plan's research log entries ({name, hypothesis, how, status, result}, up to 10) into
+        # agent/experiments.jsonl
+        if res.get('ok') and isinstance(dec, dict) and isinstance(dec.get('experiments'), list):
+            n = 0
+            with open(experiments_path(root), 'a', encoding='utf-8', newline='') as f:
+                for x in dec['experiments']:
+                    if not isinstance(x, dict):
+                        continue
+                    n += 1
+                    if n > 10:
+                        continue
+                    y = {'time': now.isoformat()}
+                    for k in ('name', 'hypothesis', 'how', 'status', 'result'):
+                        if isinstance(x.get(k), str):
+                            y[k] = x[k][:600]
+                    if len(y) > 1:
+                        f.write(_compact(y) + '\n')
+            rec['experiments'] = n
     elif point == 'nightly_tune':
         status, why2, proposals, notes = check_tune(_load(dpath), ctx, self_tune_any_on(root)) if res.get('ok') else \
             ('refused', res.get('why') or 'rc %s' % res.get('rc'), [], [])

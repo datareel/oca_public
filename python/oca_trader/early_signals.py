@@ -16,6 +16,9 @@ trade_settings.json key: off (default) / record (a gate_flag line, the entry goe
                  no_long_start .. no_long_end ET
     unlock_gate  no long from unlock_days_before days ahead of a token unlock through its end, from
                  $OCA_DATA/etc/oca_unlocks.json: {"unlocks": [{"product", "start", "end", "note", "source"}]}
+
+btc_crash (btc_crash_cancel, the 12/23 simulator night: a DOGE buy ladder filled all 3 legs while BTC fell 6.5% in
+20 minutes) reads BTC's closed 5 minute bars of the last btc_crash_min minutes; the trader cancels its working buys.
 """
 from __future__ import annotations
 
@@ -134,6 +137,23 @@ def btc_change_4h(market_dir, now: float) -> float:
     if len(c) < 5 or now - (c[-1][0] + 3600) > 2 * 3600:     # stale bars: no read
         return math.nan
     return c[-1][1] / c[-5][1] - 1
+
+
+def btc_crash(market_dir, now: float, minutes: int) -> float:
+    """BTC's last close against the highest high of its closed 5 minute bars of the last `minutes` minutes
+    (var/oca_market/candles/FIVE_MINUTE, market_follow's cache); NaN when unknown (under 3 bars, or the newest bar
+    closed over 15 minutes ago)."""
+    if not market_dir:
+        return math.nan
+    c = []
+    for o in day_lines(os.path.join(market_dir, 'candles', 'FIVE_MINUTE'), 'BTC-USD', now):
+        t, h, x = parse_utc(fstr(o, 'start')), fnum(o, 'high'), fnum(o, 'close')
+        if t and t + 300 <= now and t >= now - minutes * 60 - 300 and x > 0 and h > 0:
+            c.append((t, h, x))
+    c.sort()
+    if len(c) < 3 or now - (c[-1][0] + 300) > 15 * 60:
+        return math.nan
+    return c[-1][2] / max(h for _, h, _ in c) - 1
 
 
 def hhmm(s) -> int:

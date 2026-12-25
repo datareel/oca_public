@@ -154,6 +154,12 @@ struct TradeSettings {
   std::string no_long_start = "", no_long_end = "";
   std::string unlock_gate = "off";         // no long from unlock_days_before days ahead of an etc/oca_unlocks.json unlock
   long long unlock_days_before = 7;
+  // fast moves and outages (the 12/23 simulator night): act (default) / record / off
+  std::string btc_crash_cancel = "act";    // BTC btc_crash_pct under its high of the last btc_crash_min minutes: cancel the working buys, no new ones
+  double btc_crash_pct = 2.0;
+  long long btc_crash_min = 60;
+  std::string news_exit = "act";           // sell a held coin at the market on a bearish weight 3 hack / delisting / insolvency headline
+  long long bars_net_budget_sec = 30;      // a cycle's seconds of bar downloads, then market_follow's cache (also after a failed download); 0 = no cap
   bool short_reanchor_exit = false;         // shorts.h: an entry filled away from its trigger moves the exit's stop and target
                                             // by the same amount (11/20 SUP filled under its own target, "target" at a loss)
   // TAM / FAM hold trading (hold_trader.h): each model's plans followed on its own virtual account
@@ -371,7 +377,8 @@ struct TradeSettings {
     K(B, single_entry) K(D, min_net_reward_risk) K(B, stop_on_close) K(D, stop_backstop_pct) K(B, ai_no_rules) K(I, ai_order_keep_min) K(B, ai_shorts)
     K(S, chase_gate) K(D, chase_max_change_24h) K(D, chase_volume_x) K(S, flow_gate) K(D, flow_min_buy_share)
     K(D, flow_min_book_ratio) K(I, flow_window_min) K(S, btc_gate) K(D, btc_drop_4h_pct) K(S, no_long_start) K(S, no_long_end)
-    K(S, unlock_gate) K(I, unlock_days_before)
+    K(S, unlock_gate) K(I, unlock_days_before) K(S, btc_crash_cancel) K(D, btc_crash_pct) K(I, btc_crash_min) K(S, news_exit)
+    K(I, bars_net_budget_sec)
 #undef K
     known.insert("symbol_denylist");
     known.insert("peak_overlays");
@@ -406,6 +413,12 @@ struct TradeSettings {
     for(auto *g : {&s.chase_gate, &s.flow_gate, &s.btc_gate, &s.unlock_gate})
       if(*g != "record" && *g != "block" && *g != "off")
         throw TradeConfigError("chase_gate, flow_gate, btc_gate and unlock_gate must be record, block or off, not '" + *g + "'");
+    for(auto *g : {&s.btc_crash_cancel, &s.news_exit})
+      if(*g != "act" && *g != "record" && *g != "off")
+        throw TradeConfigError(std::string(g == &s.news_exit ? "news_exit" : "btc_crash_cancel") + " must be act, record or off, not '" + *g + "'");
+    if(!(s.btc_crash_pct > 0 && s.btc_crash_pct < 100)) throw TradeConfigError("btc_crash_pct must be over 0 and under 100");
+    if(s.btc_crash_min < 15) throw TradeConfigError("btc_crash_min must be 15 or more");
+    if(s.bars_net_budget_sec < 0) throw TradeConfigError("bars_net_budget_sec must be 0 (no cap) or more");
     if(s.flow_window_min < 5) throw TradeConfigError("flow_window_min must be 5 or more");
     if(s.unlock_days_before < 0) throw TradeConfigError("unlock_days_before must be 0 or more");
     if(s.regime_gate != "record" && s.regime_gate != "block" && s.regime_gate != "off")

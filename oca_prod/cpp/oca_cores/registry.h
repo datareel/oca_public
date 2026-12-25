@@ -257,7 +257,7 @@ inline void check_agent(const json &ag, const std::string &where) {
     const json &v = kv.value();
     auto one_of = [&](std::initializer_list<const char *> ok) { if(!v.is_string()) return false; for(auto o : ok) if(v.get<std::string>() == o) return true; return false; };
     auto whole = [&](long long lo, long long hi) { return v.is_number_integer() && v.get<long long>() >= lo && v.get<long long>() <= hi; };
-    if(k == "enabled" || k == "own_trades" || k == "live_ok") { if(!v.is_boolean()) throw CoreError(where + ": agent." + k + " must be true or false"); }
+    if(k == "enabled" || k == "own_trades" || k == "live_ok" || k == "event_crypto_only" || k == "web_search") { if(!v.is_boolean()) throw CoreError(where + ": agent." + k + " must be true or false"); }
     else if(k == "backend") { if(!one_of({"claude_code", "api", "command"})) throw CoreError(where + ": agent.backend must be claude_code, api or command"); }
     else if(k == "auth") { if(!one_of({"api_key", "cli"})) throw CoreError(where + ": agent.auth must be api_key or cli"); }
     else if(k == "reply") { if(!one_of({"file", "stdout"})) throw CoreError(where + ": agent.reply must be file or stdout"); }

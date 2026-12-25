@@ -311,13 +311,16 @@ def load_ai_plan(data: str, now: int) -> AiPlan:
     except (OSError, ValueError):
         pass
     last = None
+    plans = []          # every applied plan of the day up to now, oldest first (12/21: an order's working time)
     for line in _lines(os.path.join(data, 'agent', oca_day(now).isoformat(), 'decisions.jsonl')):
         try:
             j = loads(line)
         except ValueError:
             continue
-        if isinstance(j, dict) and j.get('point') == 'trade_plan' and j.get('status') == 'applied':
+        if isinstance(j, dict) and j.get('point') == 'trade_plan' and j.get('status') == 'applied' and \
+                et_text_utc(j.get('time', '') if isinstance(j.get('time'), str) else '') <= now:   # a replay: plans so far
             last = j
+            plans.append(j)
     if last is None:
         return a
     a.plan_time = last.get('time', '') if isinstance(last.get('time'), str) else ''
@@ -328,8 +331,25 @@ def load_ai_plan(data: str, now: int) -> AiPlan:
         if e.get('cover') is True:
             a.covers.add(e['product'])
             continue
-        if all(_pos_num(e.get(k)) for k in ('sell', 'stop', 'target')) and e['target'] < e['sell'] < e['stop']:
-            a.shorts.append(e)
+        if not (all(_pos_num(e.get(k)) for k in ('sell', 'stop', 'target')) and e['target'] < e['sell'] < e['stop']):
+            continue
+        # 12/21 fix: the order works from the first plan of the unbroken run of plans that name the same coin at the
+        # same sell price (before, only a bar starting after the NEWEST plan counted, so with a plan every 5 minutes a
+        # limit sell almost never filled); a new price starts a new order
+        prod, sell, since = e['product'], float(e['sell']), a.plan_time
+        for i in range(len(plans) - 2, -1, -1):
+            xs = plans[i].get('entries')
+            same = any(isinstance(x, dict) and x.get('side') == 'short' and x.get('product') == prod and
+                       x.get('cover') is not True and isinstance(x.get('sell'), (int, float)) and
+                       not isinstance(x.get('sell'), bool) and abs(x['sell'] - sell) <= 1e-9 * max(1.0, abs(sell))
+                       for x in (xs if isinstance(xs, list) else []))
+            if not same:
+                break
+            t = plans[i].get('time')
+            since = t if isinstance(t, str) else since
+        e = dict(e)
+        e['since_t'] = et_text_utc(since)
+        a.shorts.append(e)
     return a
 
 
@@ -397,8 +417,12 @@ def cycle(s: Settings, book: Book, candles: str, futures: str, now: int, ai: AiP
         book.acct['trades'] = book.acct['trades'] + 1
         if net > 0:
             book.acct['wins'] = book.acct['wins'] + 1
+        if p.get('setup', '') == 'ai_short':      # 12/21: a reopen needs a later bar
+            book.acct.setdefault('ai_closed_at', {})[product] = now
         book.log(now, 'closed', {'product': product, 'setup': p['setup'], 'side': p['side'], 'how': how, 'entry': entry,
-                                 'price': ex, 'qty': qty, 'gross': gross, 'fee': f, 'net': net})
+                                 'price': ex, 'qty': qty, 'gross': gross, 'fee': f, 'net': net,
+                                 'opened': p.get('opened', '') if isinstance(p.get('opened'), str) else '',
+                                 'reason': p.get('reason', '') if isinstance(p.get('reason'), str) else ''})   # the AI's learning DB
         del pos[k]
         closed += 1
     # entries: each coin's newest closed hourly bar, once
@@ -499,8 +523,12 @@ def cycle(s: Settings, book: Book, candles: str, futures: str, now: int, ai: AiP
                 continue
             sell = float(e['sell'])
             px, fill_t = NAN, 0
+            since_t = e.get('since_t', ai.plan_t)
+            closed_at = book.acct.get('ai_closed_at')
+            if isinstance(closed_at, dict) and isinstance(closed_at.get(product), int):   # never a bar before the last close
+                since_t = max(since_t, closed_at[product])
             for (t, o, hi, lo, c) in load_bars(os.path.join(candles, 'FIVE_MINUTE'), product, now, 1):
-                if t < ai.plan_t or t + 300 > now or hi < sell:
+                if t < since_t or t + 300 > now or hi < sell:
                     continue
                 px = o * (1 - slip) if o >= sell else sell      # a gap over the sell price fills at the open
                 fill_t = t + 300

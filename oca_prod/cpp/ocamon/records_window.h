@@ -89,6 +89,7 @@ class RecordsFrame : public wxFrame {
     bar->Add(t, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 12);
     roots_ = DataRoots(main_root);
     root_ = RootChoice(p, roots_, core);
+    KeepRootsFresh(this, root_, &roots_, main_root);
     bar->Add(root_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 6);
     mode_ = new wxChoice(p, wxID_ANY);
     for(const char *m : {"virtual", "virtual_futures", "virtual_tam", "virtual_fam", "live_preview", "live"}) mode_->Append(m);

@@ -70,8 +70,10 @@ inline const std::vector<Rule> &RULES() {
         {"bearish", 3, "delisting", R"(\b(delist(s|ed|ing)?|suspend(s|ed)? trading|halts? trading)\b)"},
         {"bearish", 3, "insolvency", R"(\b(insolven\w*|bankrupt\w*|liquidat(ion|ed) of the firm|collapse[sd]?)\b)"},
         {"bearish", 2, "legal", R"(\b(sec (sues|charges|lawsuit)|lawsuit|indict\w*|fraud|probe|subpoena|fine[sd])\b)"},
+        // a withdrawal / deposit halt is a solvency signal (weight 3); slide / drop / sink / dive are sell-off words (sim 12/23)
+        {"bearish", 3, "outage", R"(\b(halt(s|ed|ing)?|paus(e|es|ed|ing)|suspend(s|ed|ing)?|freez(e|es|ing)|froze|frozen) (all |customer |user )?(withdrawals?|deposits?)\b)"},
         {"bearish", 2, "outage", R"(\b(outage|degraded|delayed (withdrawals|deposits)|down for|investigating)\b)"},
-        {"bearish", 2, "selloff", R"(\b(plunge[sd]?|crash(es|ed)?|tumble[sd]?|slump\w*|sell-?off|liquidations?)\b)"},
+        {"bearish", 2, "selloff", R"(\b(plunge[sd]?|crash(es|ed)?|tumble[sd]?|slump\w*|sell-?off|liquidations?|slide[sd]?|slid|drop(s|ped)?(?! (support|plans?|bids?|lawsuits?|suits?|cases?|charges|its|the))|sinks?|sank|dive[sd]?|dove)\b)"},
         {"bearish", 1, "unlock", R"(\b(token unlock|unlocks?)\b)"},
         {"bullish", 3, "listing", R"(\b(lists?|listed|listing|adds?) (on|to) coinbase\b|\bcoinbase (lists|adds)\b)"},
         {"bullish", 3, "etf", R"(\b(etf (approv\w*|launch\w*|inflows?)|approves? .*etf)\b)"},
@@ -267,7 +269,8 @@ inline std::vector<Obj> recent(const Store &st, int64_t now, int hours = 24) {
 
 // breaking(st, now, minutes, alerted): the strong headlines (weight 2+) of the last `minutes`, newest last, each with
 // market_wide (BTC matched, a Coinbase status notice, or a sell-off headline with no coin); `fresh_alerts` = the
-// bearish ones not in `alerted` that name a coin with weight 3 (hack, delisting, insolvency) or come from Coinbase status (owner 11/23: "The news should be reviewed at all times looking for breaking stories")
+// bearish ones not in `alerted` that name a coin with weight 3 (hack, delisting, insolvency), come from Coinbase status,
+// or name no coin with weight 3 outage / insolvency words (an exchange halting withdrawals, sim 12/23) (owner 11/23: "The news should be reviewed at all times looking for breaking stories")
 inline Obj breaking(const Store &st, int64_t now, long long minutes, const std::vector<std::string> &alerted, std::vector<Obj> &fresh_alerts) {
   Obj items = Obj::new_list();
   int64_t lo = now - minutes * 60;
@@ -276,17 +279,23 @@ inline Obj breaking(const Store &st, int64_t now, long long minutes, const std::
     const Obj *w = r.get("weight");
     if(!w || w->num() < 2) continue;
     const Obj *pr = r.get("products"), *tg = r.get("tags");
-    bool coins = pr && pr->kind == Obj::LIST && !pr->list.empty(), btc = false, selloff = false;
+    bool coins = pr && pr->kind == Obj::LIST && !pr->list.empty(), btc = false, selloff = false, venue_tag = false;
     if(coins) for(auto &p : pr->list) if(p.text() == "BTC-USD") btc = true;
-    if(tg && tg->kind == Obj::LIST) for(auto &t : tg->list) if(t.text() == "selloff") selloff = true;
+    if(tg && tg->kind == Obj::LIST) for(auto &t : tg->list) {
+      if(t.text() == "selloff") selloff = true;
+      if(t.text() == "outage" || t.text() == "insolvency") venue_tag = true;
+    }
     bool cb = r.get("source") && r.get("source")->text() == "coinbase_status";
-    bool wide = btc || cb || (!coins && selloff);
+    bool bearish = r.get("tone") && r.get("tone")->text() == "bearish";
+    // an exchange halting withdrawals or going under names no coin and moves them all (sim 12/23)
+    bool venue = !coins && w->num() >= 3 && bearish && venue_tag;
+    bool wide = btc || cb || (!coins && selloff) || venue;
     Obj o = Obj::new_dict();
     for(const char *k : {"id", "time", "source", "title", "url", "tone", "weight", "tags", "products"}) o.set(k, r.get(k) ? *r.get(k) : Obj::none());
     o.set("market_wide", Obj::boolean(wide));
     items.push(o);
     std::string id = r.get("id") ? r.get("id")->text() : "";
-    if(r.get("tone") && r.get("tone")->text() == "bearish" && ((coins && w->num() >= 3) || cb) && std::find(alerted.begin(), alerted.end(), id) == alerted.end())
+    if(bearish && ((coins && w->num() >= 3) || cb || venue) && std::find(alerted.begin(), alerted.end(), id) == alerted.end())
       fresh_alerts.push_back(o);
   }
   return items;

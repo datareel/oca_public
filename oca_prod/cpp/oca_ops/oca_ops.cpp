@@ -165,7 +165,15 @@ int main(int argc, char **argv) {
           struct tm tmv{};
           if(strptime(l.c_str() + sp + 7, "%Y-%m-%d %H:%M:%S", &tmv)) { tmv.tm_isdst = -1; recent = now - (int64_t)mktime(&tmv) <= 3600; }
         }
-        if(!recent) continue;
+        // a line that carries its own time (the managers' long-lived logs: "YYYY-MM-DD HH:MM:SS,mmm LEVEL ...", no
+        // start lines) counts only when that time is in the last hour (12/11/2026: a 11/23 ALERT line in
+        // oca_news_manager.log was the "first" error of every check for weeks)
+        bool line_recent = recent;
+        if(l.size() >= 19 && isdigit((unsigned char)l[0]) && l[4] == '-' && l[7] == '-' && l[10] == ' ' && l[13] == ':') {
+          struct tm lt{};
+          if(strptime(l.c_str(), "%Y-%m-%d %H:%M:%S", &lt)) { lt.tm_isdst = -1; line_recent = now - (int64_t)mktime(&lt) <= 3600; }
+        }
+        if(!line_recent) continue;
         if((l.find("Traceback") != std::string::npos || l.find(" ERROR ") != std::string::npos || l.find("ERROR:") != std::string::npos ||
             l.find("BROKER ERROR") != std::string::npos) && l.find("hourly bars, need at least") == std::string::npos &&
            l.find("ERROR not configured") == std::string::npos)

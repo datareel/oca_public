@@ -25,7 +25,7 @@ import time
 from . import actions
 from .cockpit_app import parse_args
 from .common import (age_text, data_roots, dump, dump_indent, et_day, et_now_text, fnum, jstr, main_root, mtime_of,
-                     pal, parse_line, price, read_csv, read_json, read_text)
+                     pal, parse_line, price, read_csv, read_json, read_text, keep_roots_fresh)
 
 SOURCES = [
     ('CIP day trade', 'screeners/cip/reports/cip_daytrade_top10.csv', 'csv', '', 'the day trade top 10 the trader buys from'),
@@ -487,6 +487,7 @@ class ModelsWindow:
         labels = [r.label for r in self.roots]
         self.root_v = tk.StringVar(value=next((r.label for r in self.roots if r.name == core), labels[0]))
         rc = ttk.Combobox(bar, textvariable=self.root_v, values=labels, state='readonly', width=44)
+        keep_roots_fresh(self.root, rc, self.roots, main, self.root_v)   # 12/23: new cores with no restart
         rc.pack(side='left')
         rc.bind('<<ComboboxSelected>>', lambda e: self.reload(True))
         self.nb = ttk.Notebook(self.root)

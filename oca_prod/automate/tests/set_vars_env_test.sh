@@ -31,5 +31,10 @@ NEW=$(env -i HOME="${HOME}" PATH="${PATH}" OCA_DATA="${T}" bash -c ". '${HERE}/.
 printf 'OCA_T_H=-n\n' > "${T}/etc/oca.env"
 H=$(env -i HOME="${HOME}" PATH="${PATH}" OCA_DATA="${T}" bash -c ". '${HERE}/../../bash/env/set_vars.sh'; printf %s \"\${OCA_T_H}\"")
 [ "${H}" = "-n" ] || { echo "FAIL set_vars: OCA_T_H=-n read as '${H}'"; exit 1; }
+# 12/23/2026: a value that came from oca.env follows the file in a later job (a long-running manager carries the old
+# one); a line taken out drops its variable; a variable set by hand still wins
+printf 'OCA_T_X=one\nOCA_T_Y=keep\n' > "${T}/etc/oca.env"
+L=$(env -i HOME="${HOME}" PATH="${PATH}" OCA_DATA="${T}" OCA_T_Z=byhand bash -c ". '${HERE}/../../bash/env/set_vars.sh'; printf 'OCA_T_X=two\nOCA_T_Z=file\n' > '${T}/etc/oca.env'; bash -c \". '${HERE}/../../bash/env/set_vars.sh'; printf '%s|%s|%s' \\\"\\\${OCA_T_X}\\\" \\\"\\\${OCA_T_Y-unset}\\\" \\\"\\\${OCA_T_Z}\\\"\"")
+[ "${L}" = "two|unset|byhand" ] || { echo "FAIL set_vars live oca.env: got '${L}', want two|unset|byhand"; exit 1; }
 if [ "${OLD}" = "${NEW}" ]; then echo "PASS set_vars oca.env: $(echo "${NEW}" | wc -l) variables the same"; exit 0; fi
 echo "FAIL set_vars oca.env differs"; diff <(echo "${OLD}") <(echo "${NEW}"); exit 1

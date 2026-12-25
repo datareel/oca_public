@@ -13,9 +13,9 @@
 # failed over (utils/fs_has_failedover.sh TRUE) = the backup node is active and the primary is the standby; else
 # the primary is active. Both roles run every check below that applies to them:
 #   match     cpp/bin sha256, the oca_prod HEAD, the /etc/drcm OCA files, the failover crontab and drtrade_fs_sync,
-#             and every file of automate/oca_config_sync.manifest (the secrets database pair, key files, alert
+#             and every file of automate/oca_config_sync.manifest (the upload key, alert
 #             settings, learned fits; its "never" lines are node-specific and left out), against the other node.
-#             The secrets database pair is expected to differ (the standby copy has no live API keys, personal 12/06).
+#             The secrets database pair is a "never" line (the standby copy has no live API keys, personal 12/06).
 #             Each node writes $OCA_DATA/var/standby_check/manifest.<host> and copies it to the same folder on the
 #             other node (rsync: the one form the workstation's drcm_sync_gate.sh allows), waits 5 minutes for the
 #             other node's run, then compares. A missing file on either side shows as its name in the FAIL.

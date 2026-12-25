@@ -23,7 +23,38 @@ def products():
     return registry.MarketData().products('USD', order=['coinbase'])
 
 
-def main(argv=None, fetch=None, product_rows=None, now_fn=None):
+def index_products(live=None, env=None):
+    """(rows, note): the products a fetch matches headlines to. A failed products call must not stop the news (sim
+    12/23: a Coinbase 503 or 429 ended every fetch before any feed was read): Coinbase, then CoinGecko, then the
+    newest market_follow snapshot (var/oca_market/products/<day>.jsonl, its last row per product), then none (the
+    headlines are stored unmatched; the rating and the breaking rules read the text alone). note = '' when live."""
+    import os
+    try:
+        if live is not None:
+            return live(), ''
+        from oca_apis.providers import registry
+        return registry.MarketData().products('USD', order=['coinbase', 'coingecko']), ''
+    except Exception as e:  # noqa: BLE001 (every provider failed: the snapshot or nothing)
+        err = str(e)
+    from oca_market import bars
+    d = os.path.join(bars.root(env), 'products')
+    days = sorted(f for f in os.listdir(d) if f.endswith('.jsonl')) if os.path.isdir(d) else []
+    for f in reversed(days):
+        last = {}
+        with open(os.path.join(d, f), encoding='utf-8') as fh:
+            for line in fh:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(r, dict) and r.get('product_id'):
+                    last[r['product_id']] = r
+        if last:
+            return list(last.values()), 'products: %s; using the snapshot of %s (%d products)' % (err, f[:-6], len(last))
+    return [], 'products: %s; no snapshot either, the headlines are stored unmatched' % err
+
+
+def main(argv=None, fetch=None, product_rows=None, now_fn=None, live=None):
     p = argparse.ArgumentParser(prog='python3 -m oca_news')
     p.add_argument('cmd', choices=['fetch', 'hot', 'breaking', 'learn'])
     p.add_argument('--minutes', type=int, default=120)
@@ -37,7 +68,13 @@ def main(argv=None, fetch=None, product_rows=None, now_fn=None):
     if args.cmd == 'fetch':
         import json as _json
         import os
-        idx = match.index(product_rows if product_rows is not None else products())
+        if product_rows is not None:
+            rows, note = product_rows, ''
+        else:
+            rows, note = index_products(live)
+        if note:
+            print(note)
+        idx = match.index(rows)
         items, status = sources.fetch_all(get=fetch)
         new = store.add(items, idx)
         by = {}
@@ -77,7 +114,15 @@ def main(argv=None, fetch=None, product_rows=None, now_fn=None):
             print('%-12s %2d items, %d bearish, %d bullish, net %+d  %s' % (pid, h['items'], h['bearish'],
                                                                            h['bullish'], h['net'], h['last_title'][:70]))
     else:
-        rows = product_rows if product_rows is not None else products()
+        if product_rows is not None:
+            rows, note = product_rows, ''
+        else:
+            rows, note = index_products(live)   # the snapshot when the products call fails (sim 12/23: rc 1 in an outage)
+        if note:
+            print(note)
+        if not rows:
+            print('learn: skipped, no products')
+            return 0
         path, new = learn.save(learn.cases(rows))
         print('%d new cases -> %s' % (len(new), path))
         print(json.dumps(learn.summary(), indent=1))

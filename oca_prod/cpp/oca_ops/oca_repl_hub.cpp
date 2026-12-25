@@ -117,6 +117,28 @@ static void write_atomic(const std::string &path, const std::string &body) {
   if(ok) std::rename(t.c_str(), path.c_str());
 }
 
+// objrepl.conf read again with no restart (owner 12/23/2026: "no restart"): each pass compares the file's identity
+// (inode, size, mtime); a changed file that loads cleanly ends the run and main opens the node again on it (a bad one
+// is logged once and the node keeps the last good conf)
+static std::atomic<bool> g_reopen{false};
+static std::string file_sig(const std::string &p) {
+  struct stat sb;
+  if(stat(p.c_str(), &sb) != 0) return "";
+  return std::to_string((unsigned long long)sb.st_ino) + "/" + std::to_string((long long)sb.st_size) + "/" +
+         std::to_string((long long)sb.st_mtim.tv_sec) + "." + std::to_string((long long)sb.st_mtim.tv_nsec);
+}
+static bool conf_changed(const std::string &conf, std::string &sig) {
+  std::string now = file_sig(conf);
+  if(now.empty() || now == sig) return false;
+  sig = now;
+  datareel::gxObjReplConfig c;
+  std::string why;
+  if(!load_conf(conf, c, why)) { logm(conf + " changed but does not load (" + why + "): the last good conf stays"); return false; }
+  logm(conf + " changed: opening the node again on it");
+  g_reopen = true;
+  return true;
+}
+
 // ---- the databases and their class tables ----
 static const std::vector<std::string> &all_dbs() {
   static std::vector<std::string> v = {"cip", "forecast", "journal", "learn", "market", "news", "news_learn", "realtime", "settings"};
@@ -216,6 +238,7 @@ static int run_primary(const std::string &data, bool once, int heartbeat, int re
   std::string db = data + "/db", root = db + "/objrepl/hub", conf = root + "/objrepl.conf";
   datareel::gxObjReplConfig cfg;
   std::string why;
+  std::string conf_sig = file_sig(conf);
   if(!load_conf(conf, cfg, why)) { logm(why); return 2; }
   if(cfg.copy.empty()) { logm(conf + " names no copy"); return 2; }
   if(cfg.name.empty() || cfg.name == "node") cfg.name = "oca-hub";
@@ -325,6 +348,7 @@ static int run_primary(const std::string &data, bool once, int heartbeat, int re
       write_atomic(root + "/oca_repl_hub.status", st.str());
     }
     if(once) { node.Drain(30); break; }
+    if(conf_changed(conf, conf_sig)) break;              // the outbox keeps every commit for the new node
     for(int i = 0; i < 50 && !g_stop; i++) usleep(100000);
   }
   node.Close();
@@ -360,6 +384,7 @@ static bool apply_day(const std::string &db, const std::string &into, const std:
 static int run_copy(const std::string &root, const std::string &conf, const std::string &into, bool once, int retry_max) {
   datareel::gxObjReplConfig cfg;
   std::string why;
+  std::string conf_sig = file_sig(conf);
   if(!load_conf(conf, cfg, why)) { logm(why); return 2; }
   cfg.log = [](const std::string &m) { logm(m); };
   datareel::gxObjRepl node;
@@ -423,6 +448,7 @@ static int run_copy(const std::string &root, const std::string &conf, const std:
       write_atomic(into + "/oca_repl_hub.status", st.str());
     }
     if(once) break;
+    if(conf_changed(conf, conf_sig)) break;
     for(int i = 0; i < 50 && !g_stop; i++) usleep(100000);
   }
   if(serve.joinable()) { node.Close(); serve.join(); } else node.Close();
@@ -466,10 +492,16 @@ int main(int argc, char **argv) {
     else if(a.rfind("--", 0) == 0) { usage(); return 64; }
     else pos.push_back(a);
   }
-  if(mode == "primary") return run_primary(data, once, heartbeat, retry_max);
+  if(mode == "primary") {
+    int rc;
+    do { g_reopen = false; rc = run_primary(data, once, heartbeat, retry_max); } while(g_reopen && !g_stop && rc == 0);
+    return rc;
+  }
   if(mode == "copy") {
     if(root.empty() || conf.empty() || into.empty()) { usage(); return 64; }
-    return run_copy(root, conf, into, once, retry_max);
+    int rc;
+    do { g_reopen = false; rc = run_copy(root, conf, into, once, retry_max); } while(g_reopen && !g_stop && rc == 0);
+    return rc;
   }
   if(mode == "export") {
     if(pos.size() != 2) { usage(); return 64; }

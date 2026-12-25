@@ -34,7 +34,7 @@ only with transfers off; storing it sends no order ([../LIVE_TRADING.md](../LIVE
 ## 3. Unattended: the process managers and their jobs
 
 They run with no terminal, so the person picks an unlock method that needs none and sets it (a path or `1`, never a
-key) in the environment the managers start from; then the managers are restarted.
+key) in `$OCA_DATA/etc/oca.env`; the next job uses it, with no restart ([../NO_RESTART.md](../NO_RESTART.md)).
 
 | Choice | Steps | Secret on the node's disk |
 |---|---|---|

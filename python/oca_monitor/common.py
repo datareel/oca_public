@@ -274,6 +274,38 @@ def data_roots(main: str):
     return out
 
 
+def refresh_roots(roots: list, main: str) -> list:
+    """The roots read again (owner 12/23/2026: a core added while a window is open shows up with no restart; oca_prod
+    view_common KeepRootsFresh's twin): a new core is appended to roots, a core's label follows its core.json (same
+    production flag). The order and the roots already listed never change (a core whose folder went stays listed until
+    the window closes). Returns [(old label or None, new label)] for each change."""
+    changes = []
+    for d in data_roots(main):
+        i = next((k for k, r in enumerate(roots) if r.name == d.name), None)
+        if i is None:
+            roots.append(d)
+            changes.append((None, d.label))
+        elif roots[i].label != d.label and roots[i].production == d.production:
+            changes.append((roots[i].label, d.label))
+            roots[i].label = d.label
+    return changes
+
+
+def keep_roots_fresh(tkroot, combo, roots: list, main: str, var, every_ms: int = 30000) -> None:
+    """Every every_ms, refresh_roots into the window's core picker (combo, its StringVar var): new cores appended,
+    renamed labels followed; the selection stays the same core."""
+    def tick():
+        try:
+            for old, new in refresh_roots(roots, main):
+                if old is not None and var.get() == old:
+                    var.set(new)
+            combo.configure(values=[r.label for r in roots])
+        except Exception:       # a window closing, a half-written core.json: the next tick tries again
+            pass
+        tkroot.after(every_ms, tick)
+    tkroot.after(every_ms, tick)
+
+
 def root_of(main: str, core: str) -> str:
     """--core NAME: that core's root (production's name or '' = the main root)."""
     if not core:

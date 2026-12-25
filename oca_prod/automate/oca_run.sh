@@ -32,6 +32,7 @@
 #       trader         the trader (cpp/bin/oca_trader ARGS --mode $OCA_TRADER_MODE; default cycle, mode virtual)
 #       winter_cycle   the winter book (cpp/bin/oca_winter cycle; the trader manager runs it when winter_enabled)
 #       winter         cpp/bin/oca_winter cycle|status
+#       pl_report      the daily P/L report by core and book (automate/oca_pl_report.py --send; production root, 23:59)
 #       event_wake     an OSA event bus wake (a CIP manager with event_wake): the core's AI trade plan at once with the
 #                      new events (oca_cores agent --point trade_plan --event; $OCA_OSA_BUS, 12/08/2026)
 #       shorts         the futures short side (cpp/bin/oca_shorts scan|cycle|flatten|status; virtual futures only)
@@ -78,7 +79,7 @@ if [ -z "${CORE}" ]; then
         cip|validate|tam|fam|shorts_scan|archive) WRITES="screeners" ;;
         trader|shorts|trader_cycle|shorts_cycle|flatten) WRITES="trading" ;;
         market_import|db_import) WRITES="db" ;;
-        patterns|market_follow|cip_feed|cone_forecast|cone_score|cone_fit|tam_cone_forecast|fam_cone_forecast|tam_cone_fit|fam_cone_fit|news|osa_news|regression_fit) WRITES="var" ;;
+        patterns|market_follow|cip_feed|cone_forecast|cone_score|cone_fit|tam_cone_forecast|fam_cone_forecast|tam_cone_fit|fam_cone_fit|news|osa_news|regression_fit|pl_report) WRITES="var" ;;
         *) WRITES="" ;;
     esac
     if [ -n "${WRITES}" ]; then oca_data_gate "${JOB}" write ${WRITES} || exit 0; fi
@@ -240,6 +241,11 @@ case "${JOB}" in
             done
             run "${BIN}/oca_hourly_report" --status "${HR}/status_virtual.json" --validation "${R}/screeners/cip/validation" --send; RC=$?
         fi ;;
+    pl_report)
+        # the daily P/L report by core and book (12/21/2026, personal: profitability first): every core's realized P/L net
+        # of fees for the day and since 12/08, mailed and pushed; production root only (it reads every core)
+        if [ -n "${CORE}" ]; then echo "pl_report: production root only" >>"${LOG}"; RC=0
+        else run python3 "${HERE}/oca_pl_report.py" --send "$@"; RC=$?; fi ;;
     check)
         run "${BIN}/oca_ops" check "$@"; RC=$?
         # oca_ops check: 1 = warnings only, a good run (its FAIL lines are oca_alert_watch's readiness alert); 2 = FAIL

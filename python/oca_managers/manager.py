@@ -35,6 +35,11 @@ state.json: {pid, started, heartbeat, paused, reason, child: {job, slot, start, 
 history.jsonl: {job, slot, start, end, rc, why} (why: schedule | by hand | catch-up), plus {job, slot, skipped}.
 Commands: ensure, start [--foreground], stop [--wait S], status [--json], reload, run JOB, pause, resume (--core NAME);
 exit 0 ok, 3 already running. A stop lets the running child finish first.
+New code with no restart (owner 12/23/2026; oca_prod manager.h self_update's twin): when the manager's own Python files
+(oca_managers/, oca_common/) change, the loop starts itself again into the new code at its first quiet moment (no job
+running or queued), with the same pid (exec): the slots already run come back from history.jsonl, a pause carries over.
+Checked every 10 s; the new files must look the same on two checks in a row. Config "reload_on_update": false keeps
+the old code.
 Standard library only.
 """
 
@@ -61,7 +66,7 @@ HISTORY_KEEP = 2000
 LOOP_SEC = 1.0
 JOBS = ('market_follow', 'cip', 'cip_feed', 'shorts_scan', 'cone_forecast', 'market_import', 'validate', 'cone_score', 'regression_fit', 'cone_fit',
         'trader_cycle', 'shorts_cycle', 'winter_cycle', 'flatten', 'tam', 'fam', 'news', 'check', 'patterns', 'tam_cone_forecast',
-        'fam_cone_forecast', 'tam_cone_fit', 'fam_cone_fit', 'db_import', 'breaking', 'scoreboard', 'site_export', 'event_wake')   # db_import: oca_prod's daily job only
+        'fam_cone_forecast', 'tam_cone_fit', 'fam_cone_fit', 'db_import', 'breaking', 'scoreboard', 'site_export', 'event_wake', 'pl_report')   # db_import: oca_prod's daily job only
 
 DEFAULTS = {
     'oca_cip_manager': {'cadence_min': 15, 'catchup_min': 5, 'timeout_sec': 1500,
@@ -69,7 +74,8 @@ DEFAULTS = {
                         'daily': [{'at': '00:40', 'jobs': ['validate', 'cone_score']},
                                   {'at': '01:00', 'jobs': ['regression_fit', 'cone_fit', 'tam_cone_fit', 'fam_cone_fit']},
                                   {'at': '02:20', 'days': [6], 'jobs': ['patterns']},
-                                  {'at': '23:58', 'jobs': ['site_export']}],
+                                  {'at': '23:58', 'jobs': ['site_export']},
+                                  {'at': '23:59', 'jobs': ['pl_report']}],   # 12/21: the daily P/L report
                         # 12/04: the ocacore.com site export every 15 min after the CIP chain (:05 :20 :35 :50) and
                         # once after the 23:55 flatten (23:58)
                         'tasks': [{'every_min': 15, 'offset_min': 5, 'jobs': ['site_export']}]},
@@ -218,6 +224,9 @@ class Manager:
         self.started = time.time()
         self.last_run = None
         self.bus_init, self.bus_seen, self.bus_pending, self.bus_last = False, None, False, -1e18
+        self.program_updated = None     # loop(): the code's own update check (none in tests); reexec returns on failure
+        self.reexec = None
+        self.update_tick = None
         self._trim_history()
         self._done_from_history()
 
@@ -447,6 +456,24 @@ class Manager:
             cutoff = now.timestamp() - 2 * 86400
             self.done = {k for k in self.done if _slot_time(k, now.timestamp()) >= cutoff}
         self._state()
+        self.self_update(time.time())
+
+    def self_update(self, now: float) -> None:
+        """The code's own update (owner 12/23/2026: "add, change, or remove a core without a restart"): at a quiet
+        moment, start again into the new code (oca_prod manager.h self_update's twin)."""
+        if not self.program_updated or not self.reexec or self.child or self.queue or self.stopping:
+            return
+        tick = int(now // 10)
+        if tick == self.update_tick:
+            return
+        self.update_tick = tick
+        if self.cfg.get('reload_on_update', True) is False or not self.program_updated():
+            return
+        self._log('the code was updated: starting again into it (same pid; no slot runs twice)')
+        self._state()
+        self.reexec()
+        self._log('could not start the new code; the old one keeps running until a restart')
+        self.program_updated = None
 
     # the OSA event bus (owner 12/08: "OSA now has an event processor that goes directly to the cores the instant the
     # event hits"): a CIP manager with event_wake true in its config watches $OCA_OSA_BUS/wake (rewritten by OSA on every
@@ -484,7 +511,14 @@ class Manager:
         lock.flush()
         # slots already past when the manager starts are not re-run unless within the catch-up window
         signal.signal(signal.SIGTERM, lambda *a: setattr(self, 'stopping', True))
-        self._log('started (pid %d, core %s)' % (os.getpid(), self.core or 'production'))
+        # a start into new code: the pause it had (OCA_MGR_PAUSED, set by the reexec below) carries over
+        if os.environ.get('OCA_MGR_PAUSED') is not None:
+            self.paused, self.reason = True, os.environ['OCA_MGR_PAUSED']
+        os.environ.pop('OCA_MGR_PAUSED', None)
+        again = os.environ.pop('OCA_MGR_REEXEC', None) is not None
+        self.program_updated, self.reexec = code_watch(), self._reexec_fn(lock)
+        self._log('%s (pid %d, core %s)' % ('started again into new code' if again else 'started', os.getpid(),
+                                            self.core or 'production'))
         while True:
             if self.stopping and not self.child:
                 break
@@ -494,6 +528,69 @@ class Manager:
             time.sleep(LOOP_SEC)
         self._log('stopped')
         self._state()
+
+
+    def _reexec_fn(self, lock):
+        argv = [sys.executable] + _argv(self.name, self.core)[1:] + ['loop']
+
+        def reexec():
+            if self.paused:
+                os.environ['OCA_MGR_PAUSED'] = self.reason
+            os.environ['OCA_MGR_REEXEC'] = '1'
+            try:
+                sys.stdout.flush()
+                sys.stderr.flush()
+                lock.close()                    # the new code takes the lock again
+                os.execv(argv[0], argv)
+            except OSError:
+                pass
+            os.environ.pop('OCA_MGR_PAUSED', None)
+            os.environ.pop('OCA_MGR_REEXEC', None)
+            try:                                # the exec failed: hold the lock again
+                lk = open(self.files.lock, 'a+')
+                if fcntl:
+                    fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self._lock = lk
+            except OSError:
+                pass
+        return reexec
+
+
+def _code_files():
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = []
+    for d in (here, os.path.join(os.path.dirname(here), 'oca_common')):
+        try:
+            out += [os.path.join(d, n) for n in sorted(os.listdir(d)) if n.endswith('.py')]
+        except OSError:
+            pass
+    return out
+
+
+def _code_sig(files):
+    sig = []
+    for f in files:
+        try:
+            st = os.stat(f)
+            sig.append((f, st.st_ino, st.st_mtime_ns, st.st_size))
+        except OSError:
+            sig.append((f, None))
+    return tuple(sig)
+
+
+def code_watch(files=None):
+    """A check that says True once the manager's code files (files, else oca_managers/ and oca_common/ as they are at
+    each check) differ from their start and look the same on two checks in a row (a copy still being written waits)."""
+    listed = (lambda: files) if files is not None else _code_files
+    start = _code_sig(listed())
+    seen = {'sig': start}
+
+    def changed():
+        now = _code_sig(listed())
+        steady = now != start and now == seen['sig']
+        seen['sig'] = now
+        return steady
+    return changed
 
 
 # ---- process control ----

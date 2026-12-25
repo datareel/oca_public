@@ -40,9 +40,14 @@ The prompts are files: oca_public ships generic examples; write your own trading
 | `kill_if_net_negative_days` | the nightly scoreboard stops the agent after N days where net < AI cost |
 | `cores/<core>/agent/KILL` | any file there stops the agent at once (`touch` it; remove to resume, the person's call) |
 | `trade_settings.json` | the hard trade limits every core shares; the agent cannot change them |
+| `web_search` (agent block) | `true` lets a `claude_code` run use web search (off by default; the owner's switch) |
+| `event_crypto_only` (agent block) | an OSA event wake runs the model only for events that touch crypto or macro items |
 
 ## 4. Watch it
 
     cpp/bin/oca_cores scoreboard            # every core, after its AI cost
     cpp/bin/oca_trader status --mode virtual --core ai_test
-    ls -t $OCA_DATA/cores/ai_test/agent/    # the runs: prompt context, decision, cost
+    ls -t $OCA_DATA/cores/ai_test/agent/    # the runs: prompt context, decision, cost; experiments.jsonl (its research log)
+
+The inputs each run reads (report card, shared lessons, early signals, OSA events, research inputs) are listed in
+[../agents/oca_ai_trader.md](../agents/oca_ai_trader.md) sections 7 and 8.

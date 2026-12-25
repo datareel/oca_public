@@ -26,7 +26,7 @@ from oca_common import clock
 from . import actions
 from . import flow_model as fl
 from .cockpit_app import parse_args
-from .common import data_roots, et_day, isnan, main_root, money, num, pal, price, qty, read_text
+from .common import keep_roots_fresh, data_roots, et_day, isnan, main_root, money, num, pal, price, qty, read_text
 
 LANE_H, INFO_W = 92, 300
 
@@ -83,6 +83,7 @@ class FlowWindow:
         pick = next((r.label for r in self.roots if r.name == core), labels[0])
         self.root_v.set(pick)
         self.root_c = ttk.Combobox(bar, textvariable=self.root_v, values=labels, state='readonly', width=44)
+        keep_roots_fresh(self.root, self.root_c, self.roots, main, self.root_v)   # 12/23: new cores with no restart
         self.root_c.pack(side='left', padx=4)
         ttk.Label(bar, text='Mode').pack(side='left', padx=(8, 2))
         self.mode_v = tk.StringVar()

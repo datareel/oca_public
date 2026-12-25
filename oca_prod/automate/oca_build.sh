@@ -9,8 +9,8 @@
 #
 #   automate/oca_build.sh [--dry-run] [TARGET ...]     no target = everything
 #
-# The running managers keep their old code until they restart (automate/oca_*_manager.sh stop; cron's ensure starts
-# them again within a minute). --dry-run builds and lists what would change, renames nothing.
+# A running manager starts itself again into its new program at its first quiet moment (12/23/2026, manager.h
+# self_update; docs/NO_RESTART.md); every job runs the new programs from its next run. --dry-run builds and lists what would change, renames nothing.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 CPP=$(cd "${HERE}/../cpp" && pwd)

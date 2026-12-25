@@ -12,7 +12,8 @@ bad entries left out, a wrong side, the kill switch, the cost cap, not due, the 
 replies), the Claude Code cost into costs.jsonl and the judgment inputs copied into inputs/; the 11/25 feedback
 (OSA 1ea5fa2 / da88a38): the report card, the shared lessons and the news per product in inputs/, a plan's lessons
 shared in var/oca_agent_learning/lessons.jsonl, the today list, and nightly_tune (outside the windows, --due once a
-day, self-tuning off and on: the settings files, their backups and self_tune.jsonl).
+day, self-tuning off and on: the settings files, their backups and self_tune.jsonl); the 12/21 research inputs
+(books_scoreboard.json, entry_levels_review.json, experiments.jsonl, my_learning.jsonl) and a plan's experiments.
 
   agent_parity.py --public <oca_public python/ folder> --dir OUT
 
@@ -201,6 +202,45 @@ cases += [('tp_feedback', lplan, '0', True, True, None, TP, FEED),
            None, True, 'nightly_tune'),
           ('tune_schema', tune.replace('nightly_tune/1', 'trade_plan/1'), '0', True, True, None, TP, TUNE_PRE, None, False, 'nightly_tune'),
           ('tune_review_core', tune, '0', True, True, None, {}, None, None, False, 'nightly_tune')]
+# 12/21 (owner: "out of the box thinking"): the research inputs (books_scoreboard.json, entry_levels_review.json,
+# experiments.jsonl, my_learning.jsonl) and a plan's experiments into agent/experiments.jsonl
+rplan = json.loads(lplan)
+rplan['experiments'] = [{'name': 'fade %d' % i, 'hypothesis': 'h' * 700, 'how': 'limit', 'status': 'open', 'n': 3}
+                        for i in range(11)] + ['x', {'name': 5}, {'result': 'Héllo'}]
+rplan = json.dumps(rplan)
+WB = '../../trading/coinbase/virtual_winter/'
+RESEARCH = dict(FEED, **{
+    '../../var/oca_scoreboard/books.json': json.dumps({'ai': {'virtual': {'net': 1.5}}, 'public': {'virtual_tam': {'net': -2}}}),
+    '../../var/oca_agent_learning/lessons.jsonl': '{"core":"other","text":"theirs"}\n' +
+    ''.join('{"time":"t%d","core":"ai","kind":"lesson","text":"mine %d"}\n' % (i, i) for i in range(3)),
+    WB + '2026-11-23.jsonl': '{"event":"closed","setup":"trend_short","net":-1.255}\n{"event":"opened"}\nbad\n'
+                             '{"event":"closed","setup":"funding_short","net":2.5}\n',
+    WB + '2026-11-24.jsonl': '{"event":"closed","setup":"trend_short","net":3}\n{"event":"closed","net":"x"}\n',
+    WB + 'account.json': '{}',
+    'trading/coinbase/virtual_winter/2026-11-24.jsonl': '{"event":"closed","setup":"ai_short","net":-0.5}\n'
+                                                       '{"event":"closed","net":0.25}\n',
+    'agent/experiments.jsonl': ''.join('{"time":"t","name":"old %d"}\n' % i for i in range(85)),
+    'agent/2026-11-23/decisions.jsonl':
+        json.dumps({'time': '2026-11-23T10:00:00', 'point': 'trade_plan', 'status': 'applied',
+                    'entries': [{'product': 'AAA-USD', 'buy': 0.64, 'stop': 0.6, 'target': 0.7},
+                                {'product': 'BBB-USD', 'side': 'short', 'sell': 2.6, 'stop': 2.8, 'target': 2.2},
+                                {'product': 'C03-USD', 'buy': 1, 'stop': 0.9, 'target': 1.5}, {'product': 'X'}]}) + '\n' +
+        json.dumps({'time': '2026-11-23T10:05:00', 'point': 'trade_plan',
+                    'entries': [{'product': 'AAA-USD', 'buy': 0.64, 'stop': 0.6, 'target': 0.7}]}) + '\n' +
+        json.dumps({'time': '2026-11-23T10:05:00', 'point': 'pick_review', 'entries': []}) + '\n',
+    'agent/2026-11-24/decisions.jsonl':
+        json.dumps({'time': '2026-11-24T09:00:00', 'point': 'trade_plan', 'status': 'refused',
+                    'entries': [{'product': 'AAA-USD', 'buy': 0.5, 'stop': 0.45, 'target': 0.9},
+                                {'product': 'C04-USD', 'buy': 2, 'stop': 1.98, 'target': 2.2}, {'product': 'AAA-USD', 'buy': 0.66, 'stop': 0.5, 'target': 0.661}]}) + '\n'})
+CANDLES = '../../var/oca_market/candles/FIVE_MINUTE/'
+for day, h0 in (('2026-11-23', 14), ('2026-11-24', 14)):
+    for prod, base in (('AAA-USD', 0.66), ('BBB-USD', 2.55), ('C04-USD', 2.05)):
+        RESEARCH[CANDLES + day + '/' + prod + '.jsonl'] = ''.join(
+            json.dumps({'start': '%sT%02d:%02d:00Z' % (day, h0 + k // 12, k % 12 * 5), 'open': base,
+                        'high': round(base * (1 + 0.004 * (k % 7)), 6), 'low': round(base * (1 - 0.006 * (k % 9)), 6),
+                        'close': round(base * (1 + 0.001 * (k % 5)), 6)}) + '\n' for k in range(0, 90, 3)) + 'bad\n'
+cases += [('tp_research', rplan, '0', True, True, None, dict(TP, web_search=True), RESEARCH),
+          ('tp_research_none', lplan, '0', True, True, None, TP, dict(FEED, **{'agent/experiments.jsonl': ''}))]
 ROWS = """
 import csv, json, os, sys
 from oca_cores import agent, registry
@@ -251,7 +291,7 @@ for case in cases:
             files['inputs'] = {n: open(os.path.join(ind, n)).read() for n in sorted(os.listdir(ind))}
         if 'self_tune.jsonl' in files:      # the backups' paths differ in the side's folder only
             files['self_tune.jsonl'] = json.loads(json.dumps(files['self_tune.jsonl']).replace(main, 'MAIN'))
-        for rel in ('var/oca_agent_learning/lessons.jsonl', 'cores/ai/etc/today_list.txt', 'cores/ai/trading/trade_settings.json',
+        for rel in ('var/oca_agent_learning/lessons.jsonl', 'cores/ai/agent/experiments.jsonl', 'cores/ai/etc/today_list.txt', 'cores/ai/trading/trade_settings.json',
                     'cores/ai/trading/trade_settings_winter.json'):
             p = os.path.join(main, rel)
             if os.path.exists(p):           # today_list.txt: its first line has the wall clock time

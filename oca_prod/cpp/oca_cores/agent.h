@@ -128,6 +128,7 @@ struct Config {
   bool have_cap = false; double cap = 0;
   bool have_price = false; double price_in = 0, price_out = 0;
   bool event_crypto_only = false;         // 12/08: an OSA bus wake runs the model only when an event touches crypto (crypto_event)
+  bool web_search = false;                // 12/21 (personal: "out of the box thinking"): the claude_code run may use WebSearch
 };
 
 inline std::string slurp(const std::string &p) { std::ifstream in(p, std::ios::binary); std::stringstream ss; ss << in.rdbuf(); return ss.str(); }
@@ -160,7 +161,7 @@ inline Config agent_config(const json &m) {
   const json &a = m["agent"];
   auto B = [&](const char *k, bool &v) { v = a.contains(k) && a[k].is_boolean() && a[k].get<bool>(); };
   auto S = [&](const char *k, std::string &v) { if(a.contains(k) && a[k].is_string()) v = a[k].get<std::string>(); };
-  B("enabled", c.enabled); B("own_trades", c.own_trades); B("live_ok", c.live_ok); B("event_crypto_only", c.event_crypto_only);
+  B("enabled", c.enabled); B("own_trades", c.own_trades); B("live_ok", c.live_ok); B("event_crypto_only", c.event_crypto_only); B("web_search", c.web_search);
   S("backend", c.backend); S("auth", c.auth); S("model", c.model); S("reply", c.reply); S("key_env", c.key_env); S("key_file", c.key_file);
   if(a.contains("timeout_sec") && a["timeout_sec"].is_number_integer()) c.timeout_sec = a["timeout_sec"].get<long long>();
   if(a.contains("every_min") && a["every_min"].is_number_integer()) c.every_min = a["every_min"].get<long long>();
@@ -391,8 +392,10 @@ inline std::vector<std::string> claude_argv(const Config &cfg, const std::string
                              prompt + "\n\nThe context file is " + dir + "/" + cname + ". Write your decision as JSON to " + dir + "/" + dname +
                                  " and nothing else.",
                              "--output-format", "json", "--strict-mcp-config", "--allowedTools", "Read(/" + dir + "/**)",
-                             "Edit(/" + dir + "/" + dname + ")", "Write(/" + dir + "/" + dname + ")", "--disallowedTools", "Bash", "WebFetch",
-                             "WebSearch", "NotebookEdit"};
+                             "Edit(/" + dir + "/" + dname + ")", "Write(/" + dir + "/" + dname + ")"};
+  if(cfg.web_search) a.push_back("WebSearch");          // 12/21: the owner's switch (core.json agent.web_search)
+  for(const char *t : {"--disallowedTools", "Bash", "WebFetch", "NotebookEdit"}) a.push_back(t);
+  if(!cfg.web_search) a.push_back("WebSearch");
   if(!cfg.model.empty()) { a.push_back("--model"); a.push_back(cfg.model); }
   return a;
 }
@@ -943,6 +946,155 @@ inline std::string early_signals_json(const std::string &main) {
   return out.dump(1) + "\n";
 }
 
+// 12/21: the core's own learning database: its own lines of the shared learning file, the newest n
+inline std::string own_learning(const std::string &main, const std::string &core, size_t n) {
+  std::vector<std::string> keep;
+  std::stringstream ss(slurp(lessons_path(main)));
+  std::string line, want = "\"core\":\"" + core + "\"";
+  while(std::getline(ss, line)) if(line.find(want) != std::string::npos) keep.push_back(line);
+  std::string out;
+  for(size_t i = keep.size() > n ? keep.size() - n : 0; i < keep.size(); i++) out += keep[i] + "\n";
+  return out;
+}
+
+// 12/21 (personal: "Really need the AI trader to do some out of the box thinking"): what every OCA book has earned
+// (var/oca_scoreboard/books.json, the nightly scoreboard) and every core's winter book per setup (closed trades)
+inline std::string books_scoreboard(const std::string &main) {
+  ojson out = ojson::object();
+  ojson b = ojson::parse(slurp(main + "/var/oca_scoreboard/books.json"), nullptr, false);
+  if(!b.is_discarded()) out["books"] = b;
+  ojson w = ojson::object();
+  std::vector<std::pair<std::string, std::string>> roots{{"public", main}};
+  std::error_code ec;
+  if(std::filesystem::is_directory(main + "/cores", ec))
+    for(auto &e : std::filesystem::directory_iterator(main + "/cores", ec))
+      if(e.is_directory()) roots.push_back({e.path().filename().string(), e.path().string()});
+  for(auto &r : roots) {
+    std::string dir = r.second + "/trading/coinbase/virtual_winter";
+    if(!std::filesystem::is_directory(dir, ec)) continue;
+    std::vector<std::string> files;
+    for(auto &e : std::filesystem::directory_iterator(dir, ec)) { std::string n = e.path().filename().string(); if(n.size() == 16 && n.substr(10) == ".jsonl") files.push_back(e.path().string()); }
+    std::sort(files.begin(), files.end());
+    ojson setups = ojson::object();
+    for(auto &f : files) {
+      std::stringstream ss(slurp(f));
+      std::string line;
+      while(std::getline(ss, line)) {
+        ojson e = ojson::parse(line, nullptr, false);
+        if(!e.is_object() || e.value("event", "") != "closed" || !e.contains("net") || !e["net"].is_number()) continue;
+        std::string k = e.value("setup", "?");
+        if(!setups.contains(k)) setups[k] = ojson{{"trades", 0}, {"won", 0}, {"net", 0.0}, {"first", f.substr(f.size() - 16, 10)}};
+        ojson &x = setups[k];
+        double net = e["net"].get<double>();
+        x["trades"] = x["trades"].get<int>() + 1;
+        if(net > 0) x["won"] = x["won"].get<int>() + 1;
+        x["net"] = std::round((x["net"].get<double>() + net) * 100) / 100;
+      }
+    }
+    if(!setups.empty()) w[r.first] = setups;
+  }
+  out["winter_by_setup"] = w;
+  out["note"] = "books: each core's books since it started, marked to market, net of fees (virtual = CIP day trader, virtual_futures = "
+                "shorts, virtual_tam / virtual_fam = hold traders); winter_by_setup: each core's perps book per setup (trend_short, "
+                "flush_long, funding_short, ai_short), closed trades net of fees";
+  return out.dump(1) + "\n";
+}
+
+// 12/21: what the levels of the core's own entries did after it named them (today's and yesterday's plans, the newest
+// 40 distinct product/side/level): reached or not, the first of target and stop after the touch, and the price now,
+// from the 5 minute candles (var/oca_market/candles/FIVE_MINUTE/<UTC day>/<product>.jsonl)
+inline std::string entry_levels_review(const std::string &root, const std::string &main, const std::string &day) {
+  struct Lvl { std::string product, side, at; double level = 0, stop = 0, target = 0; int named = 0; };
+  std::map<std::string, Lvl> lv;
+  std::vector<std::string> order;
+  int64_t d0 = 0;
+  { int y, m, dd; if(sscanf(day.c_str(), "%d-%d-%d", &y, &m, &dd) == 3) d0 = clock::days_from_civil(y, (unsigned)m, (unsigned)dd); }
+  for(int64_t dd : {d0 - 1, d0}) {
+    std::string dname = clock::day_string(dd);
+    std::stringstream ss(slurp(folder(root, dname) + "/decisions.jsonl"));
+    std::string line;
+    while(std::getline(ss, line)) {
+      ojson r = ojson::parse(line, nullptr, false);
+      if(!r.is_object() || r.value("point", "") != "trade_plan" || !r.contains("entries") || !r["entries"].is_array()) continue;
+      for(auto &e : r["entries"]) {
+        if(!e.is_object() || !e.contains("product") || !e["product"].is_string()) continue;
+        std::string side = e.value("side", std::string("long"));
+        const char *lk = side == "short" ? "sell" : "buy";
+        if(!e.contains(lk) || !e[lk].is_number() || !e.contains("stop") || !e["stop"].is_number() || !e.contains("target") || !e["target"].is_number()) continue;
+        double level = e[lk].get<double>();
+        char kb[64]; snprintf(kb, sizeof kb, "%.8g", level);
+        std::string key = e["product"].get<std::string>() + "|" + side + "|" + kb;
+        auto it = lv.find(key);
+        if(it == lv.end()) {
+          Lvl l; l.product = e["product"].get<std::string>(); l.side = side; l.level = level; l.stop = e["stop"].get<double>();
+          l.target = e["target"].get<double>(); l.at = r.value("time", std::string()); l.named = 1;
+          lv[key] = l; order.push_back(key);
+        } else it->second.named++;
+      }
+    }
+  }
+  if(order.size() > 40) order.erase(order.begin(), order.end() - 40);
+  std::map<std::string, std::vector<ojson>> bars;   // product -> bars (yesterday's and today's UTC files, and tomorrow's for late ET)
+  auto bars_of = [&](const std::string &prod) -> std::vector<ojson> & {
+    auto it = bars.find(prod);
+    if(it != bars.end()) return it->second;
+    std::vector<ojson> &v = bars[prod];
+    for(int64_t dd : {d0 - 1, d0, d0 + 1}) {
+      std::stringstream ss(slurp(main + "/var/oca_market/candles/FIVE_MINUTE/" + clock::day_string(dd) + "/" + prod + ".jsonl"));
+      std::string line;
+      while(std::getline(ss, line)) { ojson b = ojson::parse(line, nullptr, false); if(b.is_object() && b.contains("start") && b["start"].is_string()) v.push_back(b); }
+    }
+    std::sort(v.begin(), v.end(), [](const ojson &a, const ojson &b) { return a["start"].get<std::string>() < b["start"].get<std::string>(); });
+    return v;
+  };
+  ojson out = ojson::array();
+  for(auto &k : order) {
+    Lvl &l = lv[k];
+    // the plan time is US Eastern "YYYY-MM-DDTHH:MM:SS"; the candles are UTC "...Z": compare in UTC
+    std::string from_utc;
+    { int y, m, dd, h, mi, se;
+      if(sscanf(l.at.c_str(), "%d-%d-%dT%d:%d:%d", &y, &m, &dd, &h, &mi, &se) == 6) {
+        int64_t local = clock::days_from_civil(y, (unsigned)m, (unsigned)dd) * 86400 + h * 3600 + mi * 60 + se;
+        int64_t utc = local;
+        for(int off = 4; off <= 5; off++) { int64_t t = local + off * 3600; if(clock::to_et(t).minute_of_day() == h * 60 + mi) { utc = t; break; } }
+        time_t tt = (time_t)utc; struct tm g; gmtime_r(&tt, &g); char b[32]; strftime(b, sizeof b, "%Y-%m-%dT%H:%M:%SZ", &g); from_utc = b;
+      } }
+    bool sh = l.side == "short";
+    std::string touched, first;
+    double best = sh ? -1e300 : 1e300, last = 0;
+    for(auto &b : bars_of(l.product)) {
+      if(b["start"].get<std::string>() < from_utc) continue;
+      double hi = b.value("high", 0.0), lo = b.value("low", 0.0);
+      last = b.value("close", last);
+      if(touched.empty()) {
+        best = sh ? std::max(best, hi) : std::min(best, lo);
+        if(sh ? hi >= l.level : lo <= l.level) touched = b["start"].get<std::string>();
+        else continue;
+      }
+      if(first.empty()) {
+        bool stop_hit = sh ? hi >= l.stop : lo <= l.stop, tgt_hit = sh ? lo <= l.target : hi >= l.target;
+        if(stop_hit && b["start"].get<std::string>() != touched) first = "stop";
+        else if(stop_hit) first = "stop (same bar as the touch)";
+        else if(tgt_hit) first = "target";
+      }
+    }
+    ojson x{{"product", l.product}, {"side", l.side}, {"level", l.level}, {"stop", l.stop}, {"target", l.target}, {"first_named", l.at},
+            {"plans_naming_it", l.named}};
+    if(touched.empty()) {
+      x["reached"] = false;
+      if(best > -1e299 && best < 1e299 && l.level > 0) x["closest_pct_away"] = std::round(std::fabs(best - l.level) / l.level * 10000) / 100;
+    } else {
+      x["reached"] = true; x["touched_utc"] = touched; x["then"] = first.empty() ? "neither yet" : first;
+    }
+    if(last > 0) x["price_now"] = last;
+    out.push_back(x);
+  }
+  return out.dump(1) + "\n";
+}
+
+// 12/21: the core's own research log (agent/experiments.jsonl, appended from each plan's "experiments")
+inline std::string experiments_path(const std::string &root) { return root + "/agent/experiments.jsonl"; }
+
 // the judgment inputs into agent/<day>/inputs/ (agent.py copy_inputs)
 inline std::vector<std::string> copy_inputs(const std::string &root, const std::string &main, const std::string &day, const std::string &fold) {
   std::string d = fold + "/inputs";
@@ -974,6 +1126,9 @@ inline std::vector<std::string> copy_inputs(const std::string &root, const std::
   put("cone.json", slurp(main + "/var/oca_cone/forecast_model.json"));
   put("patterns.json", slurp(main + "/var/oca_patterns/study.json"));
   put("osa_events.jsonl", osa_bus_jsonl((double)time(nullptr) - 86400.0, 200));   // the OSA event bus, last 24 hours (12/08)
+  put("books_scoreboard.json", books_scoreboard(main));                            // 12/21: what every book earned
+  put("entry_levels_review.json", entry_levels_review(root, main, day));           // 12/21: what its own levels did
+  put("experiments.jsonl", tail_lines(experiments_path(root), 80));                // 12/21: its research log
   put("early_signals.json", early_signals_json(main));                              // order flow, funding, OI, BTC 4h, unlocks (12/08)
   return out;
 }
@@ -985,6 +1140,10 @@ inline void copy_feedback_inputs(const std::string &root, const std::string &mai
   auto put = [&](const std::string &name, const std::string &text) { std::ofstream f(d + "/" + name, std::ios::binary); f << text; };
   put("feedback.json", feedback_json(root, day, policy_on(root)));      // a policy core: today's trades too
   put("agent_lessons.jsonl", tail_lines(lessons_path(main), 60));
+  // 12/21 (personal: "In OSA I suggested a learning database for the AI cores"; OSA 1a6fc9a, 12/07: "each AI core should have
+  // its own learning database"): every line of the shared learning file that is this core's own (its lessons, its
+  // closed trades with their entry reasons, its hold plans' lessons), the newest 500, as my_learning.jsonl
+  put("my_learning.jsonl", own_learning(main, root == main ? std::string("public") : std::filesystem::path(root).filename().string(), 500));
   put("news_by_product.json", news_by_product(main, day, context_products(ctx)));
 }
 
@@ -1458,9 +1617,14 @@ inline long long record_short_outcomes(const std::string &root, const std::strin
                          fmt_g(j.value("price", 0.0)) + ", net " + fmt_2(net) + " (" + j.value("how", "exit") + ")";
       if(!n) std::filesystem::create_directories(std::filesystem::path(lessons_path(main)).parent_path());
       std::ofstream f(lessons_path(main), std::ios::app | std::ios::binary);
-      f << ojson{{"time", time}, {"core", core}, {"point", "outcome"}, {"kind", "outcome"}, {"product", j.value("product", "")},
+      ojson rec{{"time", time}, {"core", core}, {"point", "outcome"}, {"kind", "outcome"}, {"product", j.value("product", "")},
                  {"day", j.value("time", "").substr(0, 10)}, {"side", "short"}, {"result", res}, {"net", std::round(net * 100) / 100},
-                 {"text", text}}.dump(-1, ' ', false, ojson::error_handler_t::replace) << "\n";
+                 {"text", text}};
+      // 12/21: the entry's own reason (its experiment) and times, so the core's learning DB ties each result to its idea
+      if(j.contains("reason") && j["reason"].is_string() && !j["reason"].get<std::string>().empty()) rec["entry_reason"] = py_slice(j["reason"].get<std::string>(), 400);
+      if(j.contains("opened") && j["opened"].is_string()) rec["opened"] = j["opened"];
+      rec["closed"] = j.value("time", "");
+      f << rec.dump(-1, ' ', false, ojson::error_handler_t::replace) << "\n";
       seen[key] = time;
       n++;
     }
@@ -1922,6 +2086,20 @@ inline ojson run(const std::string &name, const std::string &et_in = "", const s
       if(!props.empty()) rec["self_tune"] = self_tune(core.root, core.main, props, et, fold);
     }
     if(status == "applied" && pol) { ojson pn = ojson::array(), pc = apply_policy(core.root, d, point, et, pn); if(!pc.empty()) rec["policy"] = pc; for(auto &n : pn) rec["notes"].push_back(n); }
+    // 12/21: the plan's research log entries ({name, hypothesis, how, status, result}, up to 10) into agent/experiments.jsonl
+    if(res.ok && d.is_object() && d.contains("experiments") && d["experiments"].is_array()) {
+      std::ofstream f(experiments_path(core.root), std::ios::app | std::ios::binary);
+      int n = 0;
+      for(auto &x : d["experiments"]) {
+        if(!x.is_object() || n++ >= 10) continue;
+        ojson y = ojson::object();
+        y["time"] = et;
+        for(const char *k : {"name", "hypothesis", "how", "status", "result"})
+          if(x.contains(k) && x[k].is_string()) y[k] = py_slice(x[k].get<std::string>(), 600);
+        if(y.size() > 1) f << y.dump(-1, ' ', false, ojson::error_handler_t::replace) << "\n";
+      }
+      rec["experiments"] = n;
+    }
   } else if(point == "nightly_tune") {
     ojson proposals = ojson::array(), notes = ojson::array();
     std::string status = res.ok ? check_tune(d, ctx, why, proposals, notes, self_tune_any_on(core.root)) : "refused";

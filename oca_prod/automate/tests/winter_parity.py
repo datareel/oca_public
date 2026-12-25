@@ -10,7 +10,8 @@ files) must be the same bytes. Cases: the trend short, the flush long with and w
 funding short, max_open, stale bars, the stops and the hold time; the AI shorts (12/09: ai_shorts): a plan's short
 filled at its sell price and a gap over it, one not reached, one on a coin with no perpetual, a newer plan moving an
 open short's stop and target, a cover, the target, hold_hours, the KILL file, the policy cap on the size, and ai_shorts
-off (the plan's shorts ignored).
+off (the plan's shorts ignored); the 12/21 fill rule (the unbroken run of plans at one price, no reopen from a bar
+before the last close, a replay reads only the plans so far).
 
   winter_parity.py --public <oca_public python/ folder> --dir OUT [--bin cpp/bin/oca_winter]
 
@@ -244,5 +245,29 @@ case('ai_shorts', ai_setup(), steps)
 case('ai_shorts_cap', ai_setup(cap=800.0), steps[:3])
 case('ai_shorts_kill', ai_setup(kill=True), steps[:2])
 case('ai_shorts_off', ai_setup(ai_on=False), steps[:2])
+# 12/21 fix: an AI short works from the first plan of the unbroken run naming the same coin and sell price (plans every
+# 5 minutes; the spike comes before the newest plan), a later plan of the day (a replay) is not read yet, the run broken
+# by a new price, and after the close no bar before it reopens the short
+def run_setup(r):
+    make_root(r, ai_on=True, winter={'trend_short': False, 'flush_long': False})
+    btc = last_close(r, 'BTC-USD', T0 + 300)
+    eth = last_close(r, 'ETH-USD', T0 + 300)
+    for k in range(1, 13):
+        t = T0 + k * 300
+        plan(r, t, [{'product': 'BTC-USD', 'side': 'short', 'sell': btc * 1.01, 'stop': btc * 1.05, 'target': btc * 1.0,
+                     'reason': 'run %d' % k},
+                    {'product': 'ETH-USD', 'side': 'short', 'sell': eth * (1.01 if k < 12 else 1.011), 'stop': eth * 1.05,
+                     'target': eth * 0.99}])
+    plan(r, T0 + 5 * 3600, [{'product': 'XRP-USD', 'side': 'short', 'sell': 0.0001, 'stop': 9.0, 'target': 0.00005}])
+
+
+def run_more(r):
+    btc = last_close(r, 'BTC-USD', T0 + 300)
+    for t in (T0 + 150 * 60, T0 + 155 * 60):
+        plan(r, t, [{'product': 'BTC-USD', 'side': 'short', 'sell': btc * 1.01, 'stop': btc * 1.05, 'target': btc * 1.0}])
+
+
+case('ai_shorts_run', run_setup, [(T0 + 65 * 60, None), (T0 + 140 * 60, None), (T0 + 160 * 60, run_more),
+                                  (T0 + 4 * 3600, None), (T0 + 5 * 3600 + 600, None)])
 print('winter parity: %s' % ('all equal' if not fails else '%d case(s) differ' % fails))
 sys.exit(1 if fails else 0)

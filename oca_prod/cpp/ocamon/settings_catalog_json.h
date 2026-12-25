@@ -709,6 +709,51 @@ const char *const SETTINGS_CATALOG_JSON = R"OCACATALOG({
    "live_only": false
   },
   {
+   "key": "btc_crash_cancel",
+   "group": "Fast moves and outages",
+   "kind": "choice",
+   "default": "act",
+   "help": "BTC btc_crash_pct under its high of the last btc_crash_min minutes: cancel the working buys, no new ones",
+   "risk": false,
+   "live_only": false
+  },
+  {
+   "key": "btc_crash_pct",
+   "group": "Fast moves and outages",
+   "kind": "float",
+   "default": 2.0,
+   "help": "btc_crash_cancel: BTC this % under its high of the last btc_crash_min minutes",
+   "risk": false,
+   "live_only": false
+  },
+  {
+   "key": "btc_crash_min",
+   "group": "Fast moves and outages",
+   "kind": "int",
+   "default": 60,
+   "help": "btc_crash_cancel: minutes of closed 5 minute BTC bars read (15 or more)",
+   "risk": false,
+   "live_only": false
+  },
+  {
+   "key": "news_exit",
+   "group": "Fast moves and outages",
+   "kind": "choice",
+   "default": "act",
+   "help": "sell a held coin at the market on a bearish weight 3 hack / delisting / insolvency headline",
+   "risk": false,
+   "live_only": false
+  },
+  {
+   "key": "bars_net_budget_sec",
+   "group": "Fast moves and outages",
+   "kind": "int",
+   "default": 30,
+   "help": "a cycle's seconds of bar downloads, then market_follow's cache (also after a failed download); 0 = no cap",
+   "risk": false,
+   "live_only": false
+  },
+  {
    "key": "hold_virtual_cash",
    "group": "TAM / FAM hold trading",
    "kind": "float",
@@ -1000,6 +1045,16 @@ const char *const SETTINGS_CATALOG_JSON = R"OCACATALOG({
   "unlock_gate": [
    "record",
    "block",
+   "off"
+  ],
+  "btc_crash_cancel": [
+   "act",
+   "record",
+   "off"
+  ],
+  "news_exit": [
+   "act",
+   "record",
    "off"
   ],
   "goal_period": [

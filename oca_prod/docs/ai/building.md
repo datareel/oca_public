@@ -29,7 +29,8 @@ While OCA runs from `cpp/bin` (managers, windows), build elsewhere and replace p
     automate/oca_build.sh --dry-run                  # or: builds in cpp/build-stage, lists what would change
     automate/oca_build.sh                            # renames each changed program into cpp/bin (atomic)
 
-Running managers keep the old program until they restart (`automate/oca_restart_managers.sh`, dry run first).
+A running manager starts itself again into its new program at its first quiet moment (no job running), and every
+job runs the new programs from its next run: no restart ([../NO_RESTART.md](../NO_RESTART.md)).
 
 ## 3. The windows
 

@@ -22,6 +22,7 @@ import datetime
 import glob
 import json
 import os
+import re
 import shutil
 import time
 
@@ -38,6 +39,19 @@ PASS, WARN, FAIL, INFO = 'PASS', 'WARN', 'FAIL', 'INFO'
 # shorts_cycle, never 'trader' / 'shorts': oca_prod's end-to-end run found the area never stamped)
 STAMPS = {'market_follow': ('market_follow',), 'cip': ('cip',), 'trader': ('trader_cycle', 'trader'),
           'shorts': ('shorts_cycle', 'shorts')}
+
+
+# "<job> start YYYY-MM-DD HH:MM:SS" opens a run in a day log; a manager log line starts with its own time
+_RUN_START = re.compile(r'^\S+ start (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)')
+_LINE_TIME = re.compile(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)')
+
+
+def _age(stamp, now):
+    """Seconds from a local 'YYYY-MM-DD HH:MM:SS' to now (an unreadable time counts as recent)."""
+    try:
+        return now - time.mktime(time.strptime(stamp, '%Y-%m-%d %H:%M:%S'))
+    except ValueError:
+        return 0
 
 
 def _line(level, area, text):
@@ -114,7 +128,20 @@ def check(env=None, now=None, jobs=None):
         if now - os.path.getmtime(f) > 3600:
             continue
         with open(f, errors='replace') as fh:
+            recent = True
             for line in fh:
+                # a day log holds many runs: only the runs that started in the last hour count ("<job> start
+                # YYYY-MM-DD HH:MM:SS" opens a run); a line with its own leading time (the managers' long-lived
+                # logs) counts only when that time is in the last hour (12/11/2026, the C++ check's twin)
+                m = _RUN_START.match(line)
+                if m:
+                    recent = _age(m.group(1), now) <= 3600
+                line_recent = recent
+                m = _LINE_TIME.match(line)
+                if m:
+                    line_recent = _age(m.group(1), now) <= 3600
+                if not line_recent:
+                    continue
                 if ('Traceback' in line or ' ERROR ' in line) and 'hourly bars, need at least' not in line \
                         and 'ERROR not configured' not in line:      # a news provider without its key
                     bad.append('%s: %s' % (os.path.basename(f), line.strip()[:160]))

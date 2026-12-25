@@ -246,6 +246,111 @@ class HoldAndNewsTest(Base):
 
 
 
+class PlReportTest(Base):
+    def test_pl_report_at_2359(self):     # 12/21: the daily P/L report (oca_prod manager.h's twin)
+        slots = M.Schedule('oca_cip_manager', M.DEFAULTS['oca_cip_manager']).day_slots(D)
+        self.assertEqual([t.strftime('%H:%M') for t, jobs, tag in slots if jobs == ['pl_report']], ['23:59'])
+        self.assertIn('pl_report', M.JOBS)
+
+
+class SelfUpdateTest(Base):
+    """12/23 (owner: "add, change, or remove a core without a restart"): the manager starts itself again into new code
+    at a quiet moment (oca_prod self_update_test.cpp's twin)."""
+
+    def manager(self, updated=True):
+        self.t = et(10, 3, 0)
+        m = M.Manager('oca_hold_manager/tam', runner=self.runner, now=lambda: self.t)
+        self.execs = []
+        m.program_updated = lambda: updated
+        m.reexec = lambda: self.execs.append(time_now())
+        return m
+
+    def test_quiet_moment_only(self):
+        m = self.manager()
+        m.child = {'job': 'tam'}
+        m.self_update(100.0)
+        self.assertEqual(self.execs, [])                    # a job runs: later
+        m.child, m.queue = None, [('tam_cone_forecast', 0, 'x')]
+        m.self_update(110.0)
+        self.assertEqual(self.execs, [])                    # a chain is queued: later
+        m.queue = []
+        m.self_update(120.0)
+        self.assertEqual(len(self.execs), 1)
+        self.assertIsNone(m.program_updated)                # the exec "failed" (the fake returns): no retry loop
+        m.self_update(130.0)
+        self.assertEqual(len(self.execs), 1)
+
+    def test_every_10_seconds_and_switch(self):
+        calls = []
+        m = self.manager()
+        m.program_updated = lambda: calls.append(1) or False
+        for t in (100.0, 101.0, 109.9, 110.0):
+            m.self_update(t)
+        self.assertEqual(len(calls), 2)
+        m.program_updated = lambda: True
+        m.cfg['reload_on_update'] = False
+        m.self_update(200.0)
+        self.assertEqual(self.execs, [])
+
+    def test_code_watch_needs_two_same_checks(self):
+        f = os.path.join(self.tmp.name, 'code.py')
+        open(f, 'w').write('a = 1\n')
+        w = M.code_watch([f])
+        self.assertFalse(w())
+        open(f, 'w').write('a = 22\n')
+        os.utime(f, ns=(1, 10 ** 18))
+        self.assertFalse(w())                               # new: seen once
+        self.assertTrue(w())                                # the same twice: start into it
+
+    def test_exec_into_new_code(self):
+        """A real loop process: its manager.py replaced, it execs into the new file with the same pid."""
+        import shutil
+        import subprocess
+        import sys
+        import time
+        src = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        py = os.path.join(self.tmp.name, 'py')
+        for pkg in ('oca_managers', 'oca_common'):
+            shutil.copytree(os.path.join(src, pkg), os.path.join(py, pkg),
+                            ignore=shutil.ignore_patterns('tests', '__pycache__'))
+        # paused (no job starts in the test) through OCA_MGR_PAUSED, the way a pause carries over an exec
+        env = dict(os.environ, PYTHONPATH=py, OCA_DATA=self.tmp.name, PYTHONDONTWRITEBYTECODE='1', OCA_MGR_PAUSED='test')
+        p = subprocess.Popen([sys.executable, '-m', 'oca_managers.manager', 'oca_news_manager', 'loop'], env=env, cwd=py,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        log = os.path.join(self.tmp.name, 'logs', 'oca_news_manager.log')
+        try:
+            t0 = time.time()
+            while time.time() - t0 < 20 and 'started (pid' not in (open(log).read() if os.path.exists(log) else ''):
+                time.sleep(0.2)
+            mf = os.path.join(py, 'oca_managers', 'manager.py')
+            new = mf + '.new'
+            shutil.copy(mf, new)
+            open(new, 'a').write('\n# a new build\n')
+            os.replace(new, mf)                              # the way an install renames a new file in
+            t0 = time.time()
+            while time.time() - t0 < 40 and 'started again into new code' not in open(log).read():
+                time.sleep(0.5)
+            text = open(log).read()
+            self.assertIn('the code was updated', text)
+            self.assertIn('started again into new code (pid %d' % p.pid, text)
+            self.assertIsNone(p.poll())
+            t0 = time.time()
+            while time.time() - t0 < 10:
+                st = json.load(open(os.path.join(self.tmp.name, 'var', 'oca_news_manager', 'state.json')))
+                if st.get('started', 0) > 0 and 'again' in open(log).read() and st.get('pid') == p.pid:
+                    break
+                time.sleep(0.5)
+            self.assertEqual((st['pid'], st['paused'], st['reason']), (p.pid, True, 'test'))   # the pause carried over
+        finally:
+            p.terminate()
+            p.wait(timeout=30)
+
+
+def time_now():
+    import time
+    return time.time()
+
+
 class EnsureTest(Base):
     def test_ensure_leaves_a_stopped_manager_stopped(self):
         started = []

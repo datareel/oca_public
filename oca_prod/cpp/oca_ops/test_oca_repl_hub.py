@@ -17,6 +17,8 @@ test_reconnect (11/28/2026): the primary runs (not --once) through a TCP relay t
 The relay is cut while the two are in sync (the primary is left with a dead socket, as on 11/21 and 11/28) and
 started again: the primary must reconnect by itself on its heartbeat, with no new put; a day added while the relay is
 down must reach the copy once it is back (retries with backoff, logged).
+test_conf_change (12/23/2026, no restart): the primary starts on an objrepl.conf naming a dead port; a broken conf is
+logged and ignored; the fixed conf is picked up by the running primary (same pid), and every day reaches the copy.
 """
 import socket
 import sys
@@ -295,6 +297,36 @@ class OcaReplHubTest(unittest.TestCase):
         self.assertIn('not reached', text)
         self.assertIn('reached again', text)
         print('\n' + text, file=sys.stderr)
+
+
+    def test_conf_change(self):
+        listed = sorted(self.days)
+        hub = self.data / 'db' / 'objrepl' / 'hub'
+        conf = hub / 'objrepl.conf'
+        good = conf.read_text()
+        conf.write_text(good.replace(f'copy 127.0.0.1:{PORT}', f'copy 127.0.0.1:{PORT + 7}'))
+        (self.data / 'flags' / 'replicate').write_text(''.join(f'db/{d}\n' for d in listed))
+        self.start_copy()
+        log = self.tmp / 'primary.log'
+        lf = open(log, 'w')
+        p = subprocess.Popen([str(BIN), 'primary', '--data', str(self.data), '--heartbeat', '5', '--retry-max', '10'],
+                             stdout=subprocess.DEVNULL, stderr=lf)
+        self.procs.append(p)
+        hs = lambda: self.status(hub / 'oca_repl_hub.status')
+        self.wait_for('a failed try on the dead port', lambda: int(hs().get('fail_streak', '0')) >= 1, 60)
+        conf.write_text('this is not a conf\n')
+        time.sleep(7)
+        self.assertIsNone(p.poll(), 'a bad conf does not stop the primary')
+        conf.write_text(good)
+        self.wait_imports(len(listed), secs=90)
+        self.wait_for('link up', lambda: hs().get('link') == 'up', 30)
+        self.assertEqual(hs().get('pid'), str(p.pid), 'the same process (no restart)')
+        p.terminate()
+        p.wait(60)
+        lf.close()
+        text = log.read_text()
+        self.assertIn('does not load', text)
+        self.assertIn('opening the node again', text)
 
 
 if __name__ == '__main__':

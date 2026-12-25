@@ -17,8 +17,11 @@ RULES = [  # (tone, weight, tag, pattern)
     ('bearish', 3, 'delisting', r'\b(delist(s|ed|ing)?|suspend(s|ed)? trading|halts? trading)\b'),
     ('bearish', 3, 'insolvency', r'\b(insolven\w*|bankrupt\w*|liquidat(ion|ed) of the firm|collapse[sd]?)\b'),
     ('bearish', 2, 'legal', r'\b(sec (sues|charges|lawsuit)|lawsuit|indict\w*|fraud|probe|subpoena|fine[sd])\b'),
+    ('bearish', 3, 'outage', r'\b(halt(s|ed|ing)?|paus(e|es|ed|ing)|suspend(s|ed|ing)?|freez(e|es|ing)|froze|frozen) '
+                             r'(all |customer |user )?(withdrawals?|deposits?)\b'),   # a solvency signal (sim 12/23)
     ('bearish', 2, 'outage', r'\b(outage|degraded|delayed (withdrawals|deposits)|down for|investigating)\b'),
-    ('bearish', 2, 'selloff', r'\b(plunge[sd]?|crash(es|ed)?|tumble[sd]?|slump\w*|sell-?off|liquidations?)\b'),
+    ('bearish', 2, 'selloff', r'\b(plunge[sd]?|crash(es|ed)?|tumble[sd]?|slump\w*|sell-?off|liquidations?|slide[sd]?|slid|'
+                              r'drop(s|ped)?(?! (support|plans?|bids?|lawsuits?|suits?|cases?|charges|its|the))|sinks?|sank|dive[sd]?|dove)\b'),
     ('bearish', 1, 'unlock', r'\b(token unlock|unlocks?)\b'),
     ('bullish', 3, 'listing', r'\b(lists?|listed|listing|adds?) (on|to) coinbase\b|\bcoinbase (lists|adds)\b'),
     ('bullish', 3, 'etf', r'\b(etf (approv\w*|launch\w*|inflows?)|approves? .*etf)\b'),

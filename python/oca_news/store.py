@@ -110,7 +110,8 @@ def recent(now=None, hours=24, env=None):
 def breaking(now=None, minutes=120, alerted=(), env=None):
     """(items, fresh_alerts): the strong headlines (weight 2+) of the last `minutes`, newest last, each with
     market_wide (BTC matched, a Coinbase status notice, or a sell-off headline with no coin); fresh_alerts = the bearish
-    ones not in `alerted` that name a coin with weight 3 (hack, delisting, insolvency) or come from Coinbase status (owner 11/23: "The news should be reviewed at all times looking for breaking stories"; oca_prod twin)."""
+    ones not in `alerted` that name a coin with weight 3 (hack, delisting, insolvency), come from Coinbase status, or
+    name no coin with weight 3 outage / insolvency words (an exchange halting withdrawals, sim 12/23) (owner 11/23: "The news should be reviewed at all times looking for breaking stories"; oca_prod twin)."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     lo = now - datetime.timedelta(minutes=minutes)
     items, fresh = [], []
@@ -123,11 +124,14 @@ def breaking(now=None, minutes=120, alerted=(), env=None):
         prods = r.get('products')
         coins = isinstance(prods, list) and bool(prods)
         cb = r.get('source') == 'coinbase_status'
-        wide = (coins and 'BTC-USD' in prods) or cb or (not coins and 'selloff' in (r.get('tags') or []))
+        tags = r.get('tags') or []
+        # an exchange halting withdrawals or going under names no coin and moves them all (sim 12/23)
+        venue = not coins and w >= 3 and r.get('tone') == 'bearish' and ('outage' in tags or 'insolvency' in tags)
+        wide = (coins and 'BTC-USD' in prods) or cb or (not coins and 'selloff' in tags) or venue
         o = {k: r.get(k) for k in ('id', 'time', 'source', 'title', 'url', 'tone', 'weight', 'tags', 'products')}
         o['market_wide'] = wide
         items.append(o)
-        if r.get('tone') == 'bearish' and ((coins and w >= 3) or cb) and str(r.get('id') or '') not in alerted:
+        if r.get('tone') == 'bearish' and ((coins and w >= 3) or cb or venue) and str(r.get('id') or '') not in alerted:
             fresh.append(o)
     return items, fresh
 

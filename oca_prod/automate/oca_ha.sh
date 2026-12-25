@@ -10,7 +10,7 @@
 #   automate/oca_ha.sh status            one line per manager
 #
 # The managers: every active ensure line of automate/oca_prod.crontab (12/04: the production CIP manager) and every line of
-# automate/oca_managers.list (the managers it supervises; before 12/04 their own crontab lines: the production core's trader, TAM, FAM and
+# the managers list ($OCA_DATA/etc/oca_managers.list when it exists, else automate/oca_managers.list: the managers it supervises; before 12/04 their own crontab lines: the production core's trader, TAM, FAM and
 # news managers and every other core's: personal 11/28 "All the OCA crons should be DRCM HA crons"), plus the oca_public
 # DEV block's (${OCA_HA_DEV_CRONTAB}, default ~/git/oca_public/automate/oca_public_dev.crontab, run by that repo's
 # wrappers) while the user crontab has that block (off since 11/28). A missing oca_prod.crontab falls back to the six
@@ -40,7 +40,10 @@ from_list() {           # $1 the list, $2 the automate/ dir
 MANAGERS=()
 if list=$(from_crontab "${OCA_HA_CRONTAB:-${HERE}/oca_prod.crontab}" "${HERE}") && [ -n "${list}" ]; then
     mapfile -t MANAGERS <<< "${list}"
-    if list=$(from_list "${OCA_HA_LIST:-${HERE}/oca_managers.list}" "${HERE}") && [ -n "${list}" ]; then
+    # the live list ($OCA_DATA/etc/oca_managers.list, 12/23: cores added / taken out with no restart) before the template
+    LIVE_LIST=${HERE}/oca_managers.list
+    [ -e "${OCA_DATA}/etc/oca_managers.list" ] && LIVE_LIST=${OCA_DATA}/etc/oca_managers.list
+    if list=$(from_list "${OCA_HA_LIST:-${LIVE_LIST}}" "${HERE}") && [ -n "${list}" ]; then
         mapfile -t -O ${#MANAGERS[@]} MANAGERS <<< "${list}"
     fi
 else

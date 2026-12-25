@@ -20,10 +20,10 @@ oca_prod's C++ managers (its 11/18 spec).
 | File | What it is for |
 |---|---|
 | __init__.py | the package |
-| manager.py | schedules (CIP, trader, hold, news), the manager loop, job chains, catch-up, controls, supervisor, ensure / start / stop / status |
+| manager.py | schedules (CIP, trader, hold, news), the manager loop, job chains, catch-up, controls, supervisor, ensure / start / stop / status; the code's own update (12/23: a manager starts itself again into new code at a quiet moment, docs/NO_RESTART.md); the CIP manager's 23:59 pl_report (12/21) |
 
 ## Directories
 
 | Directory | What it is for |
 |---|---|
-| tests/ | schedules, chains, catch-up, the trader's plan and flatten rules, controls, hot reload (fake jobs) |
+| tests/ | schedules, chains, catch-up, the trader's plan and flatten rules, controls, hot reload (fake jobs), the code's own update (a real loop process) |

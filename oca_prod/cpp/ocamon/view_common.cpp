@@ -350,6 +350,35 @@ wxChoice *RootChoice(wxWindow *parent, const std::vector<DataRoot> &roots, const
   return c;
 }
 
+namespace {
+struct RootsTimer : wxTimer {
+  wxChoice *choice;
+  std::vector<DataRoot> *roots;
+  std::string main_root;
+  void Notify() override {
+    for(auto &d : DataRoots(main_root)) {
+      size_t i = 0;
+      while(i < roots->size() && (*roots)[i].name != d.name) i++;
+      if(i == roots->size()) { roots->push_back(d); choice->Append(wxString::FromUTF8(d.label)); }
+      else if((*roots)[i].label != d.label && (*roots)[i].production == d.production) {
+        (*roots)[i].label = d.label;
+        choice->SetString((unsigned)i, wxString::FromUTF8(d.label));
+      }
+    }
+  }
+};
+}  // namespace
+
+void KeepRootsFresh(wxWindow *owner, wxChoice *choice, std::vector<DataRoot> *roots, const std::string &main_root, int every_ms) {
+  RootsTimer *t = new RootsTimer();
+  t->choice = choice; t->roots = roots; t->main_root = main_root;
+  t->Start(every_ms);
+  owner->Bind(wxEVT_DESTROY, [owner, t](wxWindowDestroyEvent &e) {
+    if(e.GetEventObject() == owner) { t->Stop(); delete t; }
+    e.Skip();
+  });
+}
+
 std::string ReadText(const std::string &path) {
   std::ifstream in(path);
   if(!in) return "";

@@ -56,6 +56,10 @@ production core is the main root.
     cpp/bin/oca_cores init test1 --base public        # a dev core from the production one, virtual only
     automate/oca_run.sh --core test1 cip
     cpp/bin/oca_cores scoreboard                      # cores compared on the same market data
+    automate/oca_core.sh list                         # the cores and their managers
+    automate/oca_core.sh add test1                    # dry run: the managers it would start (--apply to do it)
+
+A core is added, changed or taken out with no restart ([../NO_RESTART.md](../NO_RESTART.md)).
 
 Adding, promoting and removing cores are trading decisions: the person's (AGENTS.md rule 5).
 
@@ -63,7 +67,9 @@ Adding, promoting and removing cores are trading decisions: the person's (AGENTS
 
 The managers run the jobs on their schedules: `oca_cip_manager` (CIP every 15 minutes, the daily jobs),
 `oca_trader_manager`, `oca_hold_manager --model tam|fam`, `oca_news_manager`. Cron only runs their `ensure` lines;
-the production CIP manager keeps the others in `automate/oca_managers.list` running.
+the production CIP manager keeps the others in the live managers list `$OCA_DATA/etc/oca_managers.list` running
+(`automate/oca_managers.list` is its template). A manager follows a new build of itself at its first quiet moment.
+The CIP manager writes the daily P/L report at 23:59 (`$OCA_DATA/var/oca_pl_report/latest.md`).
 
     automate/oca_cip_manager.sh status
     automate/oca_cip_manager.sh ensure      # what the cron line runs every minute

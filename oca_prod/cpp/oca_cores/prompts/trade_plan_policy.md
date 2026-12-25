@@ -15,7 +15,11 @@ coin listed in short_products (each has a Coinbase perpetual future). It opens o
 when the price trades at your sell price; naming an open short again moves its stop and target, and
 {"product", "side": "short", "cover": true} covers it. Set "side" to "both" when the plan holds shorts. "short_book" in
 the context shows the open and the closed shorts. inputs/early_signals.json and inputs/osa_events.jsonl hold extra
-market data (funding, open interest, order flow, outside events).
+market data (funding, open interest, order flow, outside events). inputs/books_scoreboard.json (every OCA book's net
+and every perps setup's closed trades), inputs/entry_levels_review.json (whether the market reached the levels you
+named today and yesterday, and whether the target or the stop came first), inputs/experiments.jsonl (your research
+log) and inputs/my_learning.jsonl (your own lessons and closed trades with the reasons you entered them) show what
+your ideas did.
 
 Write ONE JSON object to the decision file named in the context, and nothing else:
 {"schema": "trade_plan/1", "day": "<the context day>", "side": "long",
@@ -25,10 +29,12 @@ Write ONE JSON object to the decision file named in the context, and nothing els
             "max_daily_loss": 500, "max_trades_per_day": 6, "max_risk_per_trade": null}, "reason": "why you changed it"},
  "settings": [{"setting": "<a key of your_settings>", "value": <its type>, "reason": "..."}],
  "lessons": [{"kind": "lesson|news", "product": "BTC-USD or empty", "text": "..."}],
+ "experiments": [{"name": "...", "hypothesis": "...", "how": "...", "status": "new|running|kept|dropped", "result": "..."}],
  "reason": "...", "context": "<the context file name>"}
 entries may be empty (no new trades). policy is optional: give only the parts you change, with a reason; it is kept
 in your policy file with the date. caps: max_position_dollars, max_risk_per_trade, max_open_positions,
 max_daily_loss, max_trades_per_day, max_losses_per_day, max_total_exposure (a number above 0, or null to drop it).
 settings is optional (applied at once; with self_tune_any true any key of your_settings, else only the self-tune
-settings). lessons is optional: up to 5, shared with every AI core. This is research with virtual money, not
+settings). lessons is optional: up to 5, shared with every AI core. experiments is optional: up to 10, appended to
+your research log. This is research with virtual money, not
 financial advice.

@@ -22,7 +22,7 @@ import sys
 from . import actions
 from . import cockpit_model as ck
 from .cockpit_app import parse_args
-from .common import card, data_roots, et_of, fmt, fnum, isnan, main_root, money, pal, price, qty
+from .common import keep_roots_fresh, card, data_roots, et_of, fmt, fnum, isnan, main_root, money, pal, price, qty
 
 
 class Group:
@@ -137,6 +137,7 @@ class TradesWindow:
         labels = [r.label for r in self.roots]
         self.root_v = tk.StringVar(value=next((r.label for r in self.roots if r.name == core), labels[0]))
         rc = ttk.Combobox(bar, textvariable=self.root_v, values=labels, state='readonly', width=44)
+        keep_roots_fresh(self.root, rc, self.roots, main, self.root_v)   # 12/23: new cores with no restart
         rc.pack(side='left', padx=4)
         ttk.Label(bar, text='Mode').pack(side='left', padx=(8, 2))
         self.mode_v = tk.StringVar()

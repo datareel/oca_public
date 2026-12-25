@@ -13,7 +13,7 @@ not predict. Headlines and links only.
 | Language | C++17 |
 | Builds | `oca_news` -> cpp/bin/oca_news |
 | Runs from | automate/oca_run.sh news (fetch, learn, feed) every 15 min and breaking (fetch, breaking.json, alerts) every 5 min, or by hand: oca_news fetch / hot / breaking / learn / feed |
-| Reads | the news providers, the Coinbase products snapshot (coin names and 24 hour changes) |
+| Reads | the news providers, the Coinbase products snapshot (coin names and 24 hour changes; fetch falls back to CoinGecko, then market_follow's newest var/oca_market/products snapshot, then stores the headlines unmatched: the 12/23 simulator night) |
 | Writes | `$OCA_DATA/var/oca_news/<day>.jsonl`, `learn/<day>.jsonl`, `sources_status.json`; `var/oca_db/news/`, `var/oca_db/news_learn/` feeds |
 | Development version | oca_public python/oca_news |
 

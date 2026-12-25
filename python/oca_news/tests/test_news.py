@@ -73,6 +73,60 @@ class NewsTest(unittest.TestCase):
         self.assertEqual(rating.rate('Delayed withdrawals: investigating', 'status')['tone'], 'bearish')
         self.assertEqual(rating.rate('Delayed withdrawals: resolved', 'status')['tone'], 'neutral')
         self.assertEqual(rating.rate('Weekly market notes')['weight'], 0)
+        # crash wording the 12/23 simulator night found rated neutral
+        r = rating.rate('Bitcoin slides 6% as a large exchange halts withdrawals')
+        self.assertEqual((r['tone'], r['weight'], r['tags']), ('bearish', 3, ['outage', 'selloff']))
+        for t in ('Exchange pauses deposits', 'Lender suspends customer withdrawals', 'Platform froze withdrawals'):
+            self.assertEqual((rating.rate(t)['tone'], rating.rate(t)['weight']), ('bearish', 3), t)
+        for t in ('Ether drops 8%', 'SOL dropped below 100', 'Bitcoin sinks', 'Altcoins sank overnight', 'XRP dives',
+                  'Prices slid', 'Bitcoin slide deepens'):
+            self.assertEqual(rating.rate(t)['tags'], ['selloff'], t)
+        for t in ('Wallet drops support for an old chain', 'Regulator drops case against exchange'):
+            self.assertEqual(rating.rate(t)['weight'], 0, t)
+
+    def test_index_products_fallback(self):
+        from oca_news import cli
+
+        def down():
+            raise RuntimeError('every provider failed (coinbase: api.coinbase.com: server (HTTP 503))')
+        rows, note = cli.index_products(down, self.env)                          # no snapshot either: unmatched
+        self.assertEqual(rows, [])
+        self.assertIn('stored unmatched', note)
+        import os
+        d = os.path.join(self.tmp.name, 'var', 'oca_market', 'products')
+        os.makedirs(d)
+        with open(os.path.join(d, '2026-11-17.jsonl'), 'w') as f:
+            f.write(json.dumps(PRODUCTS[0]) + '\n')
+        with open(os.path.join(d, '2026-11-18.jsonl'), 'w') as f:
+            for r in PRODUCTS + [dict(PRODUCTS[1], name='Solana (later row)')]:
+                f.write(json.dumps(r) + '\n')
+            f.write('not json\n')
+        rows, note = cli.index_products(down, self.env)                          # the newest day, last row each
+        self.assertEqual([r['product_id'] for r in rows], [p['product_id'] for p in PRODUCTS])
+        self.assertEqual(rows[1]['name'], 'Solana (later row)')
+        self.assertIn('snapshot of 2026-11-18 (6 products)', note)
+        self.assertEqual(cli.index_products(lambda: PRODUCTS[:2], self.env), (PRODUCTS[:2], ''))
+
+    def test_learn_without_products_is_not_an_error(self):
+        import os
+        from unittest import mock
+        from oca_news import cli
+
+        def down():
+            raise RuntimeError('every provider failed (coinbase: 503)')
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual(cli.main(['learn'], live=down), 0)          # no snapshot: skipped, rc 0
+
+    def test_breaking_exchange_halt_without_coin(self):
+        rss = (b'<?xml version="1.0"?><rss version="2.0"><channel><item><title>A large exchange halts withdrawals'
+               b'</title><link>https://example.com/h</link><pubDate>Wed, 18 Nov 2026 19:50:00 GMT</pubDate></item>'
+               b'<item><title>Unnamed protocol exploited</title><link>https://example.com/x</link>'
+               b'<pubDate>Wed, 18 Nov 2026 19:51:00 GMT</pubDate></item></channel></rss>')
+        store.add(sources.parse_rss(rss, 'ex'), match.index([]), NOW, self.env)  # products down: unmatched
+        items, fresh = store.breaking(NOW, 60, (), self.env)
+        self.assertEqual([(i['title'], i['market_wide']) for i in items],
+                         [('A large exchange halts withdrawals', True), ('Unnamed protocol exploited', False)])
+        self.assertEqual([f['title'] for f in fresh], ['A large exchange halts withdrawals'])
 
     def test_store_hot_and_learn(self):
         items = sources.parse_rss(RSS, 'ex') + sources.parse_rss(ATOM, 'ex') + sources.parse_statuspage(STATUS, 'st')

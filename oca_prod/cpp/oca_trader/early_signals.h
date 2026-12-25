@@ -42,11 +42,14 @@ NOT FINANCIAL ADVICE: for data analysis only; see NOTICE.
 //   unlock_gate  no long from unlock_days_before days ahead of a token unlock through its end, from
 //                $OCA_DATA/etc/oca_unlocks.json: {"unlocks": [{"product": "PUMP-USD", "start": "2026-12-11",
 //                "end": "2026-12-14", "note": "...", "source": "..."}]}.
+// btc_crash (btc_crash_cancel, the 12/23 simulator night: a DOGE buy ladder filled all 3 legs while BTC fell 6.5% in
+// 20 minutes) reads BTC's closed 5 minute bars of the last btc_crash_min minutes; the trader cancels its working buys.
 // Header only.
 // ----------------------------------------------------------- //
 #ifndef __OCA_TRADER_EARLY_SIGNALS_H__
 #define __OCA_TRADER_EARLY_SIGNALS_H__
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -142,6 +145,25 @@ inline double btc_change_4h(const std::string &market_dir, int64_t now) {
   std::sort(c.begin(), c.end());
   if(c.size() < 5 || now - (c.back().first + 3600) > 2 * 3600) return NAN;    // stale bars: no read
   return c.back().second / c[c.size() - 5].second - 1;
+}
+
+// BTC's last close against the highest high of its closed 5 minute bars of the last `minutes` minutes
+// (var/oca_market/candles/FIVE_MINUTE, market_follow's cache); NAN when unknown (under 3 bars, or the newest bar
+// closed over 15 minutes ago)
+inline double btc_crash(const std::string &market_dir, int64_t now, long long minutes) {
+  if(market_dir.empty()) return NAN;
+  struct B { int64_t t; double h, x; };
+  std::vector<B> c;
+  for(auto &o : day_lines(market_dir + "/candles/FIVE_MINUTE", "BTC-USD", now)) {
+    int64_t t = parse_utc(fstr(o, "start"));
+    double h = fnum(o, "high"), x = fnum(o, "close");
+    if(t && t + 300 <= now && t >= now - minutes * 60 - 300 && x > 0 && h > 0) c.push_back({t, h, x});
+  }
+  std::stable_sort(c.begin(), c.end(), [](const B &a, const B &b) { return a.t < b.t; });
+  if(c.size() < 3 || now - (c.back().t + 300) > 15 * 60) return NAN;
+  double hi = 0;
+  for(auto &b : c) hi = std::max(hi, b.h);
+  return c.back().x / hi - 1;
 }
 
 // "HH:MM" -> minutes (-1 = none)

@@ -12,7 +12,7 @@ before it. Rules based; not advice.
 | Status | being built (phase 8) |
 | Language | Python 3.9+ (standard library) |
 | Runs from | `python3 -m oca_news fetch | hot | learn` (no cron yet) |
-| Reads | the news API stack (settings `news_api`), Coinbase products (coin names) |
+| Reads | the news API stack (settings `news_api`), Coinbase products (coin names; fetch falls back to CoinGecko, then market_follow's newest var/oca_market/products snapshot, then stores the headlines unmatched: the 12/23 simulator night) |
 | Writes | `$OCA_DATA/var/oca_news/<day>.jsonl`, `$OCA_DATA/var/oca_news/learn/<day>.jsonl`, `var/oca_news/sources_status.json` (temporary; the durable copy is oca_prod's News DB) |
 | Databases | News DB (NewsDay > NewsItem, HotEntry) and News learning DB (RunnerCase), fed by `python3 -m oca_db feed news` |
 | Production version | oca_prod cpp/oca_news_db |

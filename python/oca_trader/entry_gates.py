@@ -89,6 +89,35 @@ def breaking_news(path, product) -> dict | None:
     return None
 
 
+EXIT_TAGS = ('hack', 'delisting', 'insolvency')
+
+
+def news_exits(path, held) -> list:
+    """The breaking.json items (the strong headlines of the last 2 hours, oca_news) that make a held coin a sell
+    (news_exit, the 12/23 simulator night: a DOGE hack ALERT came at 23:02, the stop gapped 3.2% under at 23:10):
+    bearish, weight 3, a hack / delisting / insolvency tag, naming a coin in `held`. [(product, item)], oldest first."""
+    if not path or not held:
+        return []
+    try:
+        with open(path, encoding='utf-8') as f:
+            doc = json.load(f)
+    except (OSError, ValueError):
+        return []
+    items = doc.get('items') if isinstance(doc, dict) else None
+    out = []
+    for it in items if isinstance(items, list) else []:
+        if not isinstance(it, dict) or it.get('tone') != 'bearish':
+            continue
+        w, tags, prods = it.get('weight'), it.get('tags'), it.get('products')
+        if isinstance(w, bool) or not isinstance(w, (int, float)) or w < 3 or not isinstance(tags, list) \
+                or not any(t in EXIT_TAGS for t in tags) or not isinstance(prods, list):
+            continue
+        for p in prods:
+            if p in held:
+                out.append((p, it))
+    return out
+
+
 def regime_fear_greed(path):
     """The regime file's Fear & Greed value (-1 when missing; oca_prod entry_gates.h)."""
     if not path:
